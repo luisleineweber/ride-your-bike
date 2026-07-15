@@ -299,6 +299,3 @@ type Workout = {
 
 
 Zusätzlich würde ich später noch die Filter \*\*Anfänger\*\*, \*\*mittel\*\*, \*\*schwer\*\*, \*\*Kadenztraining\*\*, \*\*FTP-basiert\*\* und \*\*Herzfrequenz-basiert\*\* ergänzen. Damit lassen sich dieselben Einheiten wiederverwenden, ohne für jede Ansicht eigene Workouts anzulegen.
-
-
-

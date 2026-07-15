@@ -37,4 +37,3 @@ export function DeviceManagerScreen({ trainerConnected, heartRateConnected, onTo
 function DeviceHistoryRow({ icon, title, meta, onPress }: { icon: string; title: string; meta: string; onPress: () => void }) {
   return <Pressable accessibilityRole="button" onPress={onPress} style={styles.deviceHistoryRow}><View style={styles.deviceHistoryIcon}><Text style={styles.deviceHistoryIconText}>{icon}</Text></View><View style={styles.deviceCopy}><Text style={styles.deviceTitle}>{title}</Text><Text style={styles.deviceSubtitle}>{meta}</Text></View><Text style={styles.chevron}>›</Text></Pressable>;
 }
-
