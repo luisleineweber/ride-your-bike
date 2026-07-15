@@ -1,3 +1,36 @@
+# Current Slice - README und Repository-Metadaten
+
+## Spec
+
+- Eine README beschreibt den aktuellen Funktionsumfang, die lokale Einrichtung, die Architektur und die Roadmap.
+- Das öffentliche GitHub-Repository erhält eine passende Kurzbeschreibung und Themen.
+
+## Checkliste
+
+- [x] README erstellen
+- [x] TypeScript prüfen
+- [x] GitHub-Metadaten mit `gh` aktualisieren und kontrollieren
+
+# Current Slice - Gezielt eingesetztes Motion-Feedback
+
+## Spec
+
+- Interaktive Hauptaktionen geben beim Drücken unmittelbar, aber zurückhaltend Feedback.
+- Bestehende Screen- und Bottom-Sheet-Übergänge bleiben räumlich klar und schnell.
+- Häufige Live-Daten und Navigation erhalten keine dekorative Animation.
+
+## Akzeptanzkriterien
+
+- Watt-Stepper, Freie Fahrt, Watt-Presets und Geräteaktionen skalieren beim Pressen subtil.
+- Die Bewegung respektiert `prefers-reduced-motion` beziehungsweise die System-Einstellung.
+- TypeScript und Web-Export sind erfolgreich.
+
+## Checkliste
+
+- [x] Wiederverwendbares Press-Feedback umsetzen
+- [x] Hauptaktionen damit versehen
+- [x] TypeScript und Web-Export prüfen
+
 # Ride Your Bike – Aufbauplan
 
 ## Aktueller Slice - FTP- und Herzfrequenzprofil
@@ -260,6 +293,22 @@ unterstützt. Der Workout-Player bleibt dabei weiterhin funktionsfähig.
 - [x] Verlaufskurven und Workout-Abstände überarbeiten
 - [x] TypeScript und Web-Export prüfen
 
+## Current Slice - Home an Designvorlage angleichen
+
+### Spec
+
+- Der Home-Screen übernimmt die großzügigere Hierarchie der aktuellen Designvorlage.
+- Trainer und HF-Band erscheinen auf breiten Ansichten als eigene Status-Chips.
+- Die Zielkarte nutzt die Aktion „Freie Fahrt“; Kennzahlen und Workout-Auswahl erhalten die größeren, ruhigeren Proportionen der Vorlage.
+- Die Sparklines werden deutlich höher und bleiben als geglättete Flächenkurven ausgeführt.
+
+### Checklist
+
+- [x] Header, Begrüßung und Zielkarte an die Vorlage anpassen
+- [x] KPI- und Workout-Karten skalieren
+- [x] Höhere Sparklines visuell prüfen
+- [x] TypeScript, Web-Export und Browser-Screenshots prüfen
+
 ### UI-Politur III - kompakter Header und ruhige Charts
 
 #### Spec
@@ -299,3 +348,101 @@ unterstützt. Der Workout-Player bleibt dabei weiterhin funktionsfähig.
 - [x] Home-Screen implementieren
 - [x] Geräte- und Watt-Interaktionen implementieren
 - [x] Expo-Web-Build und Browser-Screenshot prüfen
+
+## Current Slice - Home spacing and curves
+
+### Spec
+
+- Keep the greeting, target card, live metrics, and workout choices in a compact vertical rhythm.
+- Center the large values in the three live metric cards.
+- Render mini charts as smooth curves with the fill limited to the area below each curve.
+- Give the workout choices a little more touch and reading space.
+
+### Checklist
+
+- [x] Remove distributed Home spacing and verify the rhythm
+- [x] Center KPI values and enlarge workout cards
+- [x] Replace chart segments with smooth SVG curves and area fills
+- [x] Verify TypeScript and browser screenshot
+
+## Current Slice - Workout catalog hierarchy
+
+### Spec
+
+- Workout-Katalog auf die Überschrift „Workouts“ reduzieren.
+- Eigene Pläne und der spätere Archiv-Einstieg stehen vor den Katalogen.
+- Collections für Alle, Structured Workouts und Herzfrequenz-Trainings anbieten.
+- Structured Workouts über Kategorien filterbar machen; ein Workout darf mehrere Kategorien tragen.
+- Collection-Switch auf Structured, Herzfrequenz und Deine Pläne reduzieren; Inhalte ohne doppelte Bereichsüberschriften zeigen.
+
+### Checklist
+
+- [x] Workout-Katalog strukturell neu aufbauen
+- [x] Collection-Switch und Kategorie-Ordner mit Counts ergänzen
+- [x] Browser-Darstellung und Ordner-Aufklappen verifizieren
+- [x] TypeScript prüfen, sobald die parallel bearbeitete Geräteverwaltung wieder vollständig typisiert ist
+
+## Current Slice - Kategorieansicht für Workouts
+
+### Spec
+
+- Kategorie-Ordner im Workout-Katalog sind eigenständige Touch-Ziele.
+- Ein Ordner öffnet eine eigene Ansicht mit den passenden Intervallen statt sie im Katalog aufzuklappen.
+- Jede Einheit zeigt Dauer, Belastung und eine kompakte Intervall-Vorschau.
+
+### Checkliste
+
+- [x] Ordnernavigation und Zurück-Aktion implementieren
+- [x] Intervall-Auswahlliste mit Vorschauen gestalten
+- [x] TypeScript und Web-Export prüfen
+
+### Nacharbeit nach visueller Referenz
+
+- [x] Intervallbalken als transparente, farbig umrandete Zonen ausführen
+- [x] FTP-Linie direkt über der Vorschau ausrichten und Darstellung verdichten
+- [x] TypeScript und Web-Export erneut prüfen
+
+## Previous Slice - Settings und Geräteverwaltung
+
+### Spec
+
+- Geräteverwaltung als eigene, seitenartige Ansicht mit aktiven und zuletzt verwendeten Verbindungen anbieten.
+- FTP und maximale Herzfrequenz direkt auf der Mehr-Seite über Slider bearbeiten und lokal speichern.
+- Personalisierung mit Entfernung, Zeitformat, Standort und Display-Verhalten sichtbar machen.
+- Apple Health und Strava als Export-Verbindungen am Ende der Seite vorbereiten.
+
+### Checklist
+
+- [x] Settings-Seite mit Training, Personalisierung und App-Verbindungen umsetzen
+- [x] FTP-/Herzfrequenz-Regler mit bestehendem User-Settings-Storage verbinden
+- [x] Geräteansicht mit aktiven und zuletzt verwendeten Verbindungen ergänzen
+- [x] TypeScript und Web-Export prüfen
+
+## Current Slice - Design Guide als Projektstandard
+
+### Spec
+
+- Designentscheidungen aus den bisherigen UI-Slices konsolidieren, Widersprüche bei Radien, Schatten, Touch-Zielen und responsivem Verhalten entfernen und den Guide in `AGENTS.md` verankern.
+
+### Akzeptanzkriterien
+
+- [x] Guide gegen `PRODUCT.md`, den aktuellen UI-Code und die abgeschlossenen UI-Slices geprüft
+- [x] Verbindliche Mobile-, Zustands- und Accessibility-Regeln ergänzt
+- [x] `AGENTS.md` verweist vor UI-Arbeiten auf `design-guide.md`
+- [x] Markdown-Darstellung und betroffene Dateien geprüft
+# Current Slice - Workout-Katalog nach ride-guides.md erweitern
+
+## Spec
+
+- Der strukturierte Katalog enthält für jeden der sieben Trainingstypen fünf
+  passende Einheiten nach `ride-guides.md`.
+- `Intervalle` bleibt ein zusätzlicher Filter; `Aerobic` wird als eigener Typ
+  geführt und `Anaerobic` nicht als separater Katalogtyp verwendet.
+- Dauer- und Intensitätsangaben sowie die Vorschauen passen zum beschriebenen
+  Aufbau der Einheiten.
+
+## Checkliste
+
+- [x] Katalogkategorien und Einheiten ergänzen
+- [x] TypeScript prüfen
+- [x] Datenzählung und Web-Build prüfen
