@@ -1,3 +1,67 @@
+# Current Slice - Workout-Katalog aus externer Referenz neu kuratieren
+
+## Spec
+
+- Die bisherigen generischen strukturierten Workouts werden durch eine kleinere,
+  abwechslungsreichere Auswahl ersetzt.
+- Dauer, Belastungsprofil, Stresswerte und Kategorien orientieren sich an der
+  öffentlich sichtbaren Workout-Auswahl von What's on Zwift?.
+- Workout-Namen werden für Ride Your Bike neu formuliert und nicht übernommen.
+
+## Checkliste
+
+- [x] Referenzseite und relevante Workout-Gruppen prüfen
+- [x] Strukturierten Katalog mit eigenen Namen und gemischten Profilen ersetzen
+- [x] TypeScript prüfen und Diff auf versehentlich übernommene Namen kontrollieren
+# Current Slice - Workout-Suche als eigener Screen
+
+## Spec
+
+- Die Workout-Uebersicht zeigt statt eines Suchfelds nur ein Lupen-Symbol oben rechts.
+- Ein Tap auf die Lupe oeffnet einen eigenen Screen mit Suchleiste und allen Workouts als Liste.
+- Der erste Plan-Block wird aus der Workout-Uebersicht entfernt; eigene Plaene bleiben im Tab erreichbar.
+
+## Checkliste
+
+- [x] Lupenbutton und Suchscreen umsetzen
+- [x] Ersten Plan-Block entfernen
+- [x] TypeScript und Web-Build pruefen
+
+# Current Slice - Watt-Ziel als 0-bis-2000-W-Slider
+
+## Spec
+
+- Die Watt-Auswahl zeigt nur Leistungsstufen, ohne separate aktuelle Leistung oder doppelte Eingabe.
+- Das Watt-Ziel lässt sich von 0 bis 2000 W in 5-W-Schritten über einen Slider einstellen.
+- Die Slider-Leiste zeigt die FTP-Zonen als gleich breite farbliche Orientierungsbänder, während der Slider weiterhin den vollen Bereich abbildet.
+- Die Wattzahl ist auf dem Home-Screen und im Freie-Fahrt-Dialog direkt anklickbar und öffnet eine Zahleneingabe.
+- Die FTP lässt sich im Freie-Fahrt-Dialog schnell anpassen und aktualisiert die Zonen.
+- Ein Press-Event darf nicht als Planname im Dialogtitel erscheinen.
+
+## Checkliste
+
+- [x] Fehlerhaften Dialogtitel beheben
+- [x] Doppelte Leistungs- und aktuelle-Watt-Eingabe entfernen
+- [x] 0-bis-2000-W-Slider mit 5-W-Schritten und Zonenfarben umsetzen
+- [x] Direkte Watt-Eingabe und FTP-Schnellbearbeitung ergänzen
+- [x] TypeScript, Web-Export und Diff-Prüfung ausführen
+
+# Current Slice - Home-Interaktionen und Trainerstatus schärfen
+
+## Spec
+
+- Workout-Einstiege auf dem Home-Screen sind klickbar und führen in die passende Katalogansicht.
+- Geräte- und Messwertstatus werden auch ohne Farbe eindeutig als verbunden, getrennt oder nicht verfügbar beschrieben.
+- Die Watt-Steuerung unterstützt direkte Eingabe, Gedrückthalten und die Übernahme der aktuell getretenen Trainerleistung.
+- Die Primäraktion bleibt ruhig und benennt klar, dass sie die freie Fahrt konfiguriert.
+
+## Checkliste
+
+- [x] Home-Navigation und klickbare Workout-Auswahl umsetzen
+- [x] Offline-/Disconnected-Zustände und Screenreader-Zusammenfassungen ergänzen
+- [x] Watt-Stepper, direkte Eingabe und aktuelle Trainerleistung ergänzen
+- [x] TypeScript, Web-Export und Browser-Prüfung ausführen
+
 # Current Slice - README und Repository-Metadaten
 
 ## Spec
@@ -10,6 +74,27 @@
 - [x] README erstellen
 - [x] TypeScript prüfen
 - [x] GitHub-Metadaten mit `gh` aktualisieren und kontrollieren
+
+# Current Slice - Workout-Detailansicht
+
+## Spec
+
+- Ein Tap auf ein Workout in einer Kategorie öffnet eine eigene Detailseite.
+- Die Detailseite zeigt Titel, große Intervallvorschau, Startaktion, Workout-Fakten und eine ausgeschriebene Segmentliste.
+- Der Autor wird für den lokalen Katalog als `Ride Your Bike` angezeigt.
+
+## Akzeptanzkriterien
+
+- [x] Jede Workout-Zeile in der Kategorieansicht öffnet das passende Workout.
+- [x] Die Detailseite ist auf schmalen und breiten Ansichten lesbar und ohne horizontales Scrollen bedienbar.
+- [x] Dauer, Segmentanzahl, Autor, große Vorschau und Segmenttypen mit Sekunden sind sichtbar.
+- [x] TypeScript-Check und Web-Build sind erfolgreich.
+
+## Checkliste
+
+- [x] Navigation und Workout-Daten erweitern
+- [x] Detailansicht umsetzen
+- [x] TypeScript und Web-Build prüfen
 
 # Current Slice - Gezielt eingesetztes Motion-Feedback
 
@@ -446,3 +531,123 @@ unterstützt. Der Workout-Player bleibt dabei weiterhin funktionsfähig.
 - [x] Katalogkategorien und Einheiten ergänzen
 - [x] TypeScript prüfen
 - [x] Datenzählung und Web-Build prüfen
+# Current Slice - Verlauf als echte Trainingshistorie
+
+### Spec
+
+- Abgeschlossene Trainings werden aus einer gemeinsamen Ergebnisquelle gelesen und nach Monaten gruppiert.
+- Der aktuelle Monat ist geöffnet, ältere Monate sind standardmäßig eingeklappt.
+- Monats- und Alltime-Summaries enthalten Zeit, Distanz, Fahrten und Durchschnittsleistung.
+- Jede Trainingszeile öffnet eine Abschlussansicht mit Herzfrequenz-, Leistungs- und Intervall-Diagramm.
+- Abgebrochene, unvollständige und fehlerhafte Ergebnisse werden nicht angezeigt; neue Nutzer sehen einen erklärenden Empty State.
+
+### Checkliste
+
+- [x] Ergebnisdomain und Filter für abgeschlossene Trainings ergänzen
+- [x] History-Liste, Monatsgruppen und Summaries implementieren
+- [x] Trainingsabschluss mit Linien- und Säulendiagrammen ergänzen
+- [ ] TypeScript, Web-Build und Browser-Snapshot prüfen
+
+# Current Slice - Einstellungen ZustÃ¤nde und Datenkontrolle
+
+### Spec
+
+- FTP direkt als Zahl eingeben und Slider mit sichtbaren Fokus-, Pressed- und Disabled-ZustÃ¤nden bedienen.
+- Die lokale Standort-Demo entfernen.
+- Apple Health und Strava mit Autorisierungs-, Lade- und Fehlertexten sowie erklÃ¤rter Datensynchronisation darstellen.
+- Hilfe, Datenschutz, Datenexport und das ZurÃ¼cksetzen persÃ¶nlicher Daten anbieten.
+- Interaktive Controls auf mobilen TouchflÃ¤chen von mindestens 44 bis 48 px prÃ¼fen.
+
+### Checklist
+
+- [x] Settings-Modell und Standort-Demo bereinigen
+- [x] Slider-, Integrations- und Datenaktionen implementieren
+- [x] TypeScript, Web-Build und mobile Darstellung prÃ¼fen
+
+# Current Slice - Workout-Detailseite startbar machen
+
+## Spec
+
+- Der Button „Workout starten“ startet das ausgewählte Workout und bleibt mobil fixiert erreichbar.
+- Die Detailseite zeigt Zielwatt auf Basis der persönlichen FTP, FTP-Basis, Intensitätsbeschreibung und benötigte Geräte.
+- Vor dem Start werden Laden, fehlende Verbindung, nicht unterstützte Steuerung und Startfehler im Button verständlich angezeigt und blockieren die Aktion.
+- Segmenttypen erscheinen auf Deutsch.
+
+## Akzeptanzkriterien
+
+- [x] Startaktion öffnet den laufenden Workout-Bildschirm mit Intervall-Timer.
+- [x] Startbutton bleibt auf Mobilgeräten außerhalb des Scrollbereichs sichtbar.
+- [x] Zielwatt, FTP, Intensität und Geräte-Status sind auf der Detailseite sichtbar.
+- [x] Ungültige Startzustände deaktivieren den Button mit passender Meldung.
+- [x] TypeScript und Web-Build sind erfolgreich.
+
+## Checkliste
+
+- [x] Detaildaten und Startzustände ergänzen
+- [x] Startfluss und Workout-Player implementieren
+- [x] Sticky-Aktion und Styles ergänzen
+- [x] TypeScript und Web-Build prüfen
+
+# Current Slice - Workout-Katalog Interaktion und Konsistenz
+
+## Spec
+
+- Die Workout-Bibliothek bietet eine kompakte Suche sowie klare Filter- und Sortieraktionen.
+- Structured wird durchgehend als Strukturiert angezeigt; Kategorien, Counts und Schwierigkeit sind verständlich beschriftet.
+- Workout-Zeilen öffnen die Detailansicht, Favoriten und zuletzt verwendete Workouts sind echte Zustände.
+- Eigene Pläne und Archiv reagieren auf Taps; ungenutzte Parallelvarianten des Katalogs werden entfernt.
+
+## Checkliste
+
+- [x] Suche, Filter und Sortierung ergänzen
+- [x] Workout-Auswahl, Favoriten, zuletzt verwendet und Schwierigkeit verbinden
+- [x] Eigene Pläne, Archiv und deutsche Beschriftungen funktional machen
+- [x] Unbenutzte Katalogvarianten entfernen
+- [x] TypeScript und Web-Export prüfen
+
+# Current Slice - Geräteverwaltung mit echtem Verbindungsfeedback
+
+## Spec
+
+- Eine neue Geräteaktion startet eine Bluetooth-Auswahl und verbindet nicht still den vorhandenen Trainer erneut.
+- Aktive Geräte und zuletzt verwendete Geräte sind getrennt dargestellt.
+- Suche, nicht gefunden, Fehler, Erfolg und schwache Batterie werden als konkrete Meldungen gezeigt.
+- Wiederverbindungen zeigen eine laufende Aktion und die Startseite markiert Trainer-Metriken bei Trennung als nicht verfügbar.
+- Unterstützte Funktionen und konsistente Icons werden sichtbar gemacht.
+
+## Checkliste
+
+- [x] Bluetooth-Auswahl mit Web-Bluetooth und lokalem Fallback ergänzen
+- [x] Verbindungszustände, Wiederverbindung und Gerätefunktionen ergänzen
+- [x] Gerätesymbole und getrennte Live-Metriken prüfen
+- [x] TypeScript und Web-Export prüfen
+- [ ] Browser-Snapshot nach Preview-Reparatur prüfen
+
+# Current Slice - Hauptnavigation und Workout-Player-Einstieg
+
+## Spec
+
+- Die Bottom-Navigation verwendet ein konsistentes Outline-Icon-Set, einen sichtbaren Auswahlzustand und gut lesbare Labels.
+- Während einer aktiven Fahrt nimmt die Navigation keinen Platz ein.
+- Der Workout-Player ist als eigener Navigationspunkt erreichbar und wird beim Start eines Workouts direkt geöffnet.
+
+## Checkliste
+
+- [x] Navigation-Icons, aktiven Zustand und Touch-Ziele überarbeiten
+- [x] Fahrt-Navigation und aktiven Player-Flow verbinden
+- [x] TypeScript, Web-Export prüfen; Browser-Snapshot wegen Preview-Endpoint-Fehler nicht verfügbar
+
+# Current Slice - Aktive Fahrt
+
+## Spec
+
+- Freie Fahrten und strukturierte Workouts öffnen einen gemeinsamen Live-Screen.
+- Aktuelle Leistung, Zielwatt, Intervallzeit, Timeline, Herzfrequenz, Kadenz, Geschwindigkeit und Fortschritt sind sichtbar.
+- Pause/Fortsetzen, bestätigtes Beenden sowie sichtbare Verbindungs- und Steuerungsfehler sind erreichbar.
+- App-Wechsel pausiert die Fahrt sicher; nach Wiederverbindung kann sie fortgesetzt werden.
+
+## Checkliste
+
+- [x] Gemeinsamen ActiveRide-State und Freifahrt-Start verifizieren
+- [ ] Live-Screen und Fehlerzustände manuell prüfen
+- [x] TypeScript und Web-App prüfen
