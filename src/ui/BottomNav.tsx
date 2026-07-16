@@ -1,9 +1,27 @@
 import { Pressable, Text, View } from 'react-native';
+import { colors } from '@/theme/colors';
+import { NavigationIcon, type NavigationIconName } from '@/ui/NavigationIcon';
 import { styles } from '@/ui/app-styles';
 
-export type Tab = 'home' | 'workouts' | 'history' | 'more';
+export type Tab = 'home' | 'workouts' | 'history' | 'more' | 'player';
 
-export function BottomNav({ activeTab, onChange }: { activeTab: Tab; onChange: (tab: Tab) => void }) {
-  const items: Array<{ tab: Tab; icon: string; label: string }> = [{ tab: 'home', icon: '⌂', label: 'Start' }, { tab: 'workouts', icon: '♟', label: 'Workouts' }, { tab: 'history', icon: '◷', label: 'Verlauf' }, { tab: 'more', icon: '•••', label: 'Mehr' }];
-  return <View style={styles.bottomNav}>{items.map((item) => <Pressable key={item.tab} accessibilityRole="tab" accessibilityState={{ selected: activeTab === item.tab }} accessibilityLabel={item.label} onPress={() => onChange(item.tab)} style={styles.navItem}><Text style={[styles.navIcon, activeTab === item.tab && styles.navActive]}>{item.icon}</Text><Text style={[styles.navLabel, activeTab === item.tab && styles.navActive]}>{item.label}</Text></Pressable>)}</View>;
+export function BottomNav({ activeTab, onChange, hidden = false }: { activeTab: Tab; onChange: (tab: Tab) => void; hidden?: boolean }) {
+  if (hidden) return null;
+
+  const items: Array<{ tab: Tab; icon: NavigationIconName; label: string; hint: string }> = [
+    { tab: 'home', icon: 'home', label: 'Start', hint: 'Startseite öffnen' },
+    { tab: 'workouts', icon: 'workouts', label: 'Workouts', hint: 'Workout-Auswahl öffnen' },
+    { tab: 'player', icon: 'player', label: 'Fahrt', hint: 'Workout-Player öffnen' },
+    { tab: 'history', icon: 'history', label: 'Verlauf', hint: 'Abgeschlossene Fahrten öffnen' },
+    { tab: 'more', icon: 'more', label: 'Mehr', hint: 'Weitere Einstellungen öffnen' },
+  ];
+
+  return <View accessibilityRole="tablist" style={styles.bottomNav}>{items.map((item) => {
+    const selected = activeTab === item.tab;
+    return <Pressable key={item.tab} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={`${item.label}${selected ? ', ausgewählt' : ''}`} accessibilityHint={item.hint} onPress={() => onChange(item.tab)} style={({ pressed }) => [styles.navItem, selected && styles.navItemActive, pressed && styles.navItemPressed]}>
+      <View style={[styles.navIconWrap, selected && styles.navIconWrapActive]}><NavigationIcon name={item.icon} color={selected ? colors.blue : colors.muted} /></View>
+      <Text style={[styles.navLabel, selected && styles.navLabelActive]}>{item.label}</Text>
+      {selected && <View style={styles.navActiveMarker} accessibilityElementsHidden />}
+    </Pressable>;
+  })}</View>;
 }
