@@ -1,3 +1,16 @@
+# Current Slice - Expo SDK 54 compatibility
+
+## Spec
+
+- Downgrade the app from Expo SDK 57 to Expo SDK 54 so it can be opened in
+  the currently available Expo Go release.
+
+## Checklist
+
+- [x] Align Expo, React Native, React, TypeScript, and Expo Status Bar versions
+- [x] Refresh the npm lockfile and installed dependencies
+- [x] Run Expo Doctor successfully
+
 # Current Slice - Workout-Katalog aus externer Referenz neu kuratieren
 
 ## Spec
