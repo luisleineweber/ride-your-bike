@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { structuredWorkoutDefinitions, type StructuredWorkoutStep } from '@/domain/structured-workouts';
 import { styles } from '@/ui/app-styles';
 import { MotionPressable } from '@/ui/MotionPressable';
+import { domestiqueWorkouts } from './domestique-workouts';
 
 const intervalPreviewFill = { blue: 'rgba(39, 124, 212, 0.28)', green: 'rgba(43, 181, 91, 0.27)', teal: 'rgba(76, 190, 181, 0.26)', yellow: 'rgba(255, 181, 24, 0.27)', orange: 'rgba(255, 116, 32, 0.25)', red: 'rgba(246, 67, 54, 0.24)', recovery: 'rgba(163, 169, 176, 0.18)' };
 const intervalPreviewStroke = { blue: '#277cd4', green: '#2bb55b', teal: '#4cbeb5', yellow: '#ffb518', orange: '#ff7420', red: '#f64336', recovery: '#a3a9b0' };
 const intervalPreviewHeights = { blue: 38, green: 52, teal: 43, yellow: 63, orange: 72, red: 79, recovery: 31 };
 export type WorkoutCollection = 'structured' | 'heartRate' | 'plans';
-export type WorkoutCategory = 'Recovery' | 'Endurance' | 'Zone 2' | 'Tempo' | 'Sweet Spot' | 'VO2max' | 'Aerobic' | 'Intervalle' | 'Quick Workouts' | 'Standard Workouts' | 'Long Rides';
+export type WorkoutCategory = 'Recovery' | 'Endurance' | 'Zone 2' | 'Tempo' | 'Sweet Spot' | 'VO2max' | 'Aerobic' | 'Anaerobic' | 'Neuromuscular' | 'FTP Test' | 'Over-Under' | 'Pyramid' | 'Intervalle' | 'Quick Workouts' | 'Standard Workouts' | 'Long Rides';
 
 export type CatalogWorkout = {
   id: string;
@@ -19,6 +21,13 @@ export type CatalogWorkout = {
   tss: number;
   intensity: number;
   preview: Array<'blue' | 'green' | 'teal' | 'yellow' | 'orange' | 'red' | 'recovery'>;
+  powerRange?: [number, number];
+  sourceSteps?: StructuredWorkoutStep[];
+  source?: {
+    author: string;
+    path: string;
+    url: string;
+  };
 };
 
 export type WorkoutSegment = {
@@ -45,6 +54,16 @@ const segmentHints: Record<WorkoutSegment['type'], string> = {
 };
 
 function getWorkoutPowerRange(workout: CatalogWorkout, ftp: number) {
+  if (workout.powerRange) {
+    const [minPercent, maxPercent] = workout.powerRange;
+    return {
+      minPercent,
+      maxPercent,
+      minWatts: Math.round((minPercent / 100) * ftp),
+      maxWatts: Math.round((maxPercent / 100) * ftp),
+    };
+  }
+
   const match = workout.meta.match(/(\d+)\s*-\s*(\d+)\s*%\s*FTP/);
   const fallbackRanges: Record<number, [number, number]> = {
     1: [50, 60],
@@ -81,6 +100,28 @@ function getSegmentTargetWatts(zone: CatalogWorkout['preview'][number], workout:
 }
 
 export function createWorkoutSegments(workout: CatalogWorkout, ftp: number): WorkoutSegment[] {
+  if (workout.sourceSteps) {
+    return workout.sourceSteps.map((step, index) => {
+      const averagePower = (step.powerLow + step.powerHigh) / 2;
+      const type = step.kind === 'Warm-up'
+        ? 'Warm-up'
+        : step.kind === 'Cool-down'
+          ? 'Cool-down'
+          : averagePower <= 0.6
+            ? 'Recovery'
+            : step.powerLow !== step.powerHigh
+              ? 'Ramp'
+              : 'Steady';
+
+      return {
+        id: `${workout.id}-segment-${index}`,
+        type,
+        seconds: step.seconds,
+        targetWatts: Math.round(averagePower * ftp),
+      };
+    });
+  }
+
   const totalSeconds = Number.parseInt(workout.duration, 10) * 60;
   const segmentCount = workout.preview.length;
   const baseSeconds = Math.floor(totalSeconds / segmentCount / 15) * 15;
@@ -114,7 +155,7 @@ function getIntensityDescription(intensity: number) {
   return 'Sehr hart, volle Konzentration erforderlich';
 }
 
-const workoutCategories: WorkoutCategory[] = ['Recovery', 'Endurance', 'Zone 2', 'Tempo', 'Sweet Spot', 'VO2max', 'Aerobic', 'Intervalle', 'Quick Workouts', 'Standard Workouts', 'Long Rides'];
+const workoutCategories: WorkoutCategory[] = ['Recovery', 'Endurance', 'Zone 2', 'Tempo', 'Sweet Spot', 'VO2max', 'Aerobic', 'Anaerobic', 'Neuromuscular', 'FTP Test', 'Over-Under', 'Pyramid', 'Intervalle', 'Quick Workouts', 'Standard Workouts', 'Long Rides'];
 
 const categoryDescriptions: Record<string, string> = {
   Recovery: 'Locker regenerativ',
@@ -122,6 +163,11 @@ const categoryDescriptions: Record<string, string> = {
   'Zone 2': 'Kontrolliert in einer engen Zone',
   VO2max: 'Hohe Sauerstoffaufnahme',
   Aerobic: 'Kadenzwechsel und kurze Tempoanteile',
+  Anaerobic: 'Kurze Spitzenleistung',
+  Neuromuscular: 'Sprints und Explosivkraft',
+  'FTP Test': 'Leistungstest für deine FTP',
+  'Over-Under': 'Wechsel über und unter der Schwelle',
+  Pyramid: 'Stufenförmig auf und ab',
   Tempo: 'Moderate Intensität, mehr Power',
   'Sweet Spot': '88–94 % FTP',
   Intervalle: 'Strukturierte Belastungswechsel',
@@ -132,7 +178,7 @@ const categoryDescriptions: Record<string, string> = {
 
 // Curated from the public workout groups on What's on Zwift? (duration, stress,
 // and session shape), with original titles written for Ride Your Bike.
-const structuredWorkouts: CatalogWorkout[] = [
+const curatedStructuredWorkouts: CatalogWorkout[] = [
   { id: 'gentle-re-entry', title: 'Gentle Re-entry', meta: '16 min - 40-60 % FTP - easy spin', categories: ['Recovery', 'Quick Workouts'], color: 'green', duration: '16 min', tss: 8, intensity: 1, preview: ['blue', 'green', 'green', 'blue'] },
   { id: 'easy-spin-ladder', title: 'Easy Spin Ladder', meta: '24 min - 45-65 % FTP - cadence changes', categories: ['Recovery', 'Aerobic', 'Quick Workouts'], color: 'green', duration: '24 min', tss: 15, intensity: 1, preview: ['blue', 'green', 'teal', 'green', 'blue'] },
   { id: 'reset-and-roll', title: 'Reset and Roll', meta: '34 min - 50-75 % FTP - gentle surges', categories: ['Recovery', 'Endurance', 'Standard Workouts'], color: 'green', duration: '34 min', tss: 27, intensity: 1, preview: ['blue', 'green', 'green', 'teal', 'green', 'blue'] },
@@ -162,6 +208,59 @@ const structuredWorkouts: CatalogWorkout[] = [
   { id: 'deep-oxygen', title: 'Deep Oxygen', meta: '58 min - 50-110 % FTP - full VO2 session', categories: ['VO2max', 'Intervalle', 'Standard Workouts'], color: 'red', duration: '58 min', tss: 66, intensity: 5, preview: ['blue', 'green', 'red', 'recovery', 'red', 'recovery', 'red', 'blue'] },
   { id: 'repeat-the-peak', title: 'Repeat the Peak', meta: '69 min - 50-120 % FTP - long intensity blocks', categories: ['VO2max', 'Intervalle', 'Long Rides'], color: 'red', duration: '69 min', tss: 78, intensity: 5, preview: ['blue', 'green', 'red', 'recovery', 'orange', 'recovery', 'red', 'blue'] },
 ];
+
+function getSourcePreviewZone(step: StructuredWorkoutStep): CatalogWorkout['preview'][number] {
+  if (step.kind !== 'Steady') return 'blue';
+
+  const power = (step.powerLow + step.powerHigh) / 2;
+  if (power <= 0.6) return 'recovery';
+  if (power <= 0.75) return 'green';
+  if (power <= 0.85) return 'teal';
+  if (power <= 1) return 'yellow';
+  if (power <= 1.2) return 'orange';
+  return 'red';
+}
+
+function getSourcePowerRange(steps: StructuredWorkoutStep[]): [number, number] {
+  const values = steps.flatMap((step) => [step.powerLow, step.powerHigh]);
+  return [Math.round(Math.min(...values) * 100), Math.round(Math.max(...values) * 100)];
+}
+
+function getSourceTss(steps: StructuredWorkoutStep[]) {
+  const weightedPowerSeconds = steps.reduce((total, step) => {
+    const averagePower = (step.powerLow + step.powerHigh) / 2;
+    return total + averagePower ** 2 * step.seconds;
+  }, 0);
+
+  return Math.max(1, Math.round((weightedPowerSeconds / 3600) * 100));
+}
+
+function getSourceCatalogWorkout(definition: (typeof structuredWorkoutDefinitions)[number]): CatalogWorkout {
+  const totalSeconds = definition.steps.reduce((total, step) => total + step.seconds, 0);
+  const [minPower, maxPower] = getSourcePowerRange(definition.steps);
+
+  return {
+    id: definition.id,
+    title: definition.title,
+    meta: `${Math.round(totalSeconds / 60)} min - ${minPower}-${maxPower} % FTP - ${definition.description}`,
+    categories: definition.categories,
+    color: definition.intensity >= 4 ? 'red' : definition.intensity >= 3 ? 'blue' : 'green',
+    duration: `${Math.round(totalSeconds / 60)} min`,
+    tss: getSourceTss(definition.steps),
+    intensity: definition.intensity,
+    preview: definition.steps.map(getSourcePreviewZone),
+    powerRange: [minPower, maxPower],
+    sourceSteps: definition.steps,
+    source: {
+      author: definition.author,
+      path: definition.sourcePath,
+      url: definition.sourceUrl,
+    },
+  };
+}
+
+const importedStructuredWorkouts = structuredWorkoutDefinitions.map(getSourceCatalogWorkout);
+const structuredWorkouts: CatalogWorkout[] = [...curatedStructuredWorkouts, ...importedStructuredWorkouts];
 const heartRateWorkouts: CatalogWorkout[] = [
   { id: 'heart-rate-recovery', title: 'Herzfrequenz · Recovery', meta: '30 min · Zone 1–2', categories: ['Recovery', 'Quick Workouts'], color: 'green', duration: '30 min', tss: 22, intensity: 1, preview: ['blue', 'green', 'recovery', 'green', 'blue'] },
   { id: 'heart-rate-endurance', title: 'Herzfrequenz · Endurance', meta: '50 min · Zone 2', categories: ['Endurance', 'Zone 2', 'Standard Workouts'], color: 'red', duration: '50 min', tss: 45, intensity: 2, preview: ['blue', 'green', 'teal', 'green', 'blue'] },
@@ -195,7 +294,8 @@ type CatalogSort = 'relevance' | 'difficulty' | 'duration';
 
 const categoryLabels: Record<WorkoutCategory, string> = {
   Recovery: 'Erholung', Endurance: 'Ausdauer', 'Zone 2': 'Zone 2', Tempo: 'Tempo', 'Sweet Spot': 'Sweet Spot',
-  VO2max: 'VO2max', Aerobic: 'Aerob', Intervalle: 'Intervalle', 'Quick Workouts': 'Kurze Workouts',
+  VO2max: 'VO2max', Aerobic: 'Aerob', Anaerobic: 'Anaerob', Intervalle: 'Intervalle', 'Quick Workouts': 'Kurze Workouts',
+  Neuromuscular: 'Neuromuskulär', 'FTP Test': 'FTP-Test', 'Over-Under': 'Over-Under', Pyramid: 'Pyramide',
   'Standard Workouts': 'Standard-Workouts', 'Long Rides': 'Lange Fahrten',
 };
 
@@ -242,14 +342,14 @@ export function WorkoutCatalogTabs({ initialCollection = 'structured', onOpenPla
   const cycleSort = () => setSort((current) => current === 'relevance' ? 'difficulty' : current === 'difficulty' ? 'duration' : 'relevance');
   const renderRows = (workouts: CatalogWorkout[]) => workouts.length > 0 ? <View style={styles.catalogList}>{workouts.map((workout) => <CatalogWorkoutRow key={workout.id} workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />)}</View> : <View style={styles.catalogEmptyState}><Text style={styles.catalogEmptyTitle}>{filter === 'favorites' ? 'Noch keine Favoriten' : filter === 'recent' ? 'Noch keine zuletzt verwendeten Workouts' : 'Keine Workouts gefunden'}</Text><Text style={styles.catalogEmptyText}>{filter === 'all' ? 'Passe deine Suche an oder wähle eine andere Kategorie.' : 'Workouts erscheinen hier, sobald du sie öffnest oder favorisierst.'}</Text></View>;
 
-  return <View style={styles.catalogScreen}>
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.catalogScreen} showsVerticalScrollIndicator={false}>
     <View style={styles.catalogHeader}><Text style={styles.catalogScreenTitle}>Workouts</Text><Pressable accessibilityRole="button" accessibilityLabel="Workouts durchsuchen" accessibilityHint="Oeffnet alle Workouts mit Suchleiste" onPress={onOpenSearch} style={styles.catalogSearchButton}><Text style={styles.catalogSearchButtonIcon}>{'\u2315'}</Text></Pressable></View>
     <View style={styles.collectionSwitch} accessibilityRole="tablist">{collectionOptions.map((option) => <Pressable key={option.id} onPress={() => setCollection(option.id)} accessibilityRole="tab" accessibilityState={{ selected: collection === option.id }} style={[styles.collectionOption, collection === option.id && styles.collectionOptionSelected]}><Text style={[styles.collectionOptionText, collection === option.id && styles.collectionOptionTextSelected]}>{option.label}</Text></Pressable>)}</View>
     {collection !== 'plans' && <View style={styles.catalogControls}><View style={styles.catalogFilterRow}>{filterOptions.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: filter === option.id }} onPress={() => setFilter(option.id)} style={[styles.categoryChip, filter === option.id && styles.categoryChipSelected]}><Text style={[styles.categoryChipText, filter === option.id && styles.categoryChipTextSelected]}>{option.label}</Text></Pressable>)}</View><Pressable accessibilityRole="button" accessibilityLabel={`Sortierung: ${sortLabels[sort]}`} onPress={cycleSort} style={styles.catalogSortButton}><Text style={styles.catalogSortText}>Sort: {sortLabels[sort]}</Text></Pressable></View>}
     {collection === 'structured' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View><Text style={styles.catalogSectionTitle}>{showResults ? 'Suchergebnisse' : 'Nach Kategorie filtern'}</Text><Text style={styles.catalogSectionHint}>{showResults ? `${structuredResults.length} Workouts` : `${structuredWorkouts.length} strukturierte Workouts`}</Text></View><Text style={styles.catalogCount}>{showResults ? structuredResults.length : structuredWorkouts.length}</Text></View>{showResults ? renderRows(structuredResults) : <View style={styles.folderList}>{workoutCategories.map((category) => { const count = structuredWorkouts.filter((workout) => workout.categories.includes(category)).length; return <WorkoutFolderRow key={category} category={category} count={count} onPress={() => onOpenCategory(category)} />; })}</View>}</View>}
     {collection === 'heartRate' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View><Text style={styles.catalogSectionTitle}>Herzfrequenz-Trainings</Text><Text style={styles.catalogSectionHint}>{heartRateResults.length} Workouts nach deinen Zonen</Text></View><Text style={styles.catalogCount}>{heartRateResults.length}</Text></View>{renderRows(heartRateResults)}<HeartRateCollection maxHeartRate={maxHeartRate} onMaxHeartRateChange={onMaxHeartRateChange} heartRateConnected={heartRateConnected} /></View>}
     {collection === 'plans' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View><Text style={styles.catalogSectionTitle}>{showArchive ? 'Archiv' : 'Deine Pläne'}</Text><Text style={styles.catalogSectionHint}>{showArchive ? 'Aufbewahrte Workouts' : 'Gespeicherte Trainingspläne'}</Text></View><Pressable accessibilityRole="button" accessibilityState={{ expanded: showArchive }} onPress={() => setShowArchive((value) => !value)} style={styles.catalogLinkButton}><Text style={styles.catalogSectionLink}>{showArchive ? 'Pläne' : 'Archiv'}</Text></Pressable></View>{showArchive ? <View style={styles.archiveEmptyState}><Text style={styles.archiveEmptyTitle}>Archiv ist leer</Text><Text style={styles.archiveEmptyText}>Archivierte Workouts werden hier gesammelt.</Text></View> : <View style={styles.folderList}>{ownPlanFolders.map((plan) => <OwnPlanFolderRow key={plan.title} {...plan} onPress={() => onOpenPlan(plan.title)} />)}</View>}</View>}
-  </View>;
+  </ScrollView>;
 }
 
 
@@ -258,11 +358,11 @@ export function WorkoutSearchScreen({ onBack, onOpenWorkout, favoriteWorkoutIds,
   const allWorkouts = useMemo(() => [...structuredWorkouts, ...heartRateWorkouts], []);
   const results = useMemo(() => sortWorkouts(allWorkouts.filter((workout) => matchesWorkout(workout, searchQuery)), 'relevance', recentWorkoutIds), [allWorkouts, recentWorkoutIds, searchQuery]);
 
-  return <View style={styles.workoutSearchScreen}>
+  return <View style={[styles.workoutSearchScreen, { flex: 1 }]}>
     <View style={styles.workoutSearchHeader}><Pressable accessibilityRole="button" accessibilityLabel="Zurueck zu Workouts" onPress={onBack} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>{'\u2039'}</Text></Pressable><View style={styles.workoutSearchHeaderCopy}><Text style={styles.workoutSearchTitle}>Alle Workouts</Text><Text style={styles.workoutSearchSubtitle}>{allWorkouts.length} Workouts</Text></View></View>
     <View style={styles.catalogSearchWrap}><Text style={styles.catalogSearchIcon}>{'\u2315'}</Text><TextInput autoFocus accessibilityLabel="Workouts durchsuchen" value={searchQuery} onChangeText={setSearchQuery} placeholder="Workouts suchen" placeholderTextColor="#697386" style={styles.catalogSearchInput} returnKeyType="search" />{searchQuery ? <Pressable accessibilityRole="button" accessibilityLabel="Suche loeschen" onPress={() => setSearchQuery('')} style={styles.catalogSearchClear}><Text style={styles.catalogSearchClearText}>{'\u00d7'}</Text></Pressable> : null}</View>
     <View style={styles.workoutSearchListHeader}><Text style={styles.workoutSearchListTitle}>Alle Records</Text><Text style={styles.workoutSearchListCount}>{results.length}</Text></View>
-    {results.length > 0 ? <View style={styles.catalogList}>{results.map((workout) => <CatalogWorkoutRow key={workout.id} workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />)}</View> : <View style={styles.catalogEmptyState}><Text style={styles.catalogEmptyTitle}>Keine Workouts gefunden</Text><Text style={styles.catalogEmptyText}>Passe deine Suche an.</Text></View>}
+    {results.length > 0 ? <FlatList style={{ flex: 1 }} data={results} keyExtractor={(workout) => workout.id} contentContainerStyle={styles.catalogList} renderItem={({ item: workout }) => <CatalogWorkoutRow workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />} /> : <View style={styles.catalogEmptyState}><Text style={styles.catalogEmptyTitle}>Keine Workouts gefunden</Text><Text style={styles.catalogEmptyText}>Passe deine Suche an.</Text></View>}
   </View>;
 }
 
@@ -312,13 +412,13 @@ function WorkoutFolderRow({ category, count, expanded = false, onPress }: { cate
 
 export function IntervalSelectionScreen({ category, onBack, onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, recentWorkoutIds }: { category: WorkoutCategory; onBack: () => void; onOpenWorkout: (workoutId: string) => void; favoriteWorkoutIds: string[]; onToggleFavorite: (workoutId: string) => void; recentWorkoutIds: string[] }) {
   const workouts = structuredWorkouts.filter((workout) => workout.categories.includes(category));
-  return <View style={styles.intervalScreen}>
+  return <View style={[styles.intervalScreen, { flex: 1 }]}>
     <View style={styles.intervalHeader}>
       <Pressable accessibilityRole="button" accessibilityLabel="Zurück zu den Workout-Ordnern" onPress={onBack} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>‹</Text></Pressable>
       <View style={styles.intervalHeaderCopy}><Text style={styles.intervalScreenTitle}>{categoryLabels[category]}</Text><Text style={styles.intervalScreenSubtitle}>{workouts.length} {workouts.length === 1 ? 'Alternative' : 'Alternativen'}</Text></View>
     </View>
     <View style={styles.intervalDivider} />
-    <View style={styles.intervalList}>{workouts.map((workout) => <IntervalWorkoutRow key={workout.id} workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />)}</View>
+    <FlatList style={{ flex: 1 }} data={workouts} keyExtractor={(workout) => workout.id} contentContainerStyle={styles.intervalList} renderItem={({ item: workout }) => <IntervalWorkoutRow workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />} />
   </View>;
 }
 
@@ -377,7 +477,7 @@ export function WorkoutDetailScreen({ workoutId, onBack, ftp, trainerConnected, 
     {showStartAction && <WorkoutStartButton workoutTitle={workout.title} state={startState} errorMessage={startError} onPress={onStartWorkout} />}
     <View style={styles.workoutTargetSummary}><View style={styles.workoutTargetItem}><Text style={styles.workoutTargetValue}>{powerRange.minWatts}–{powerRange.maxWatts} W</Text><Text style={styles.workoutTargetLabel}>Zielwatt</Text></View><View style={styles.workoutTargetDivider} /><View style={styles.workoutTargetItem}><Text style={styles.workoutTargetValue}>{ftp} W</Text><Text style={styles.workoutTargetLabel}>FTP-Basis</Text></View><View style={styles.workoutTargetDivider} /><View style={[styles.workoutTargetItem, styles.workoutTargetItemWide]}><Text style={styles.workoutTargetValue}>{intensityDescription}</Text><Text style={styles.workoutTargetLabel}>Intensität</Text></View></View>
     <View style={styles.workoutDevicesSection}><View style={styles.workoutSegmentsHeading}><Text style={styles.workoutSegmentsTitle}>Benötigte Geräte</Text><Text style={styles.workoutSegmentsCount}>{trainerConnected && heartRateConnected ? 'Alles bereit' : 'Verbindung fehlt'}</Text></View><View style={styles.workoutDevicesList}><WorkoutDeviceRow icon="⌁" title="Indoor-Trainer" connected={trainerConnected} /><WorkoutDeviceRow icon="♥" title="Herzfrequenzsensor" connected={heartRateConnected} /></View>{!trainerControlSupported && <Text style={styles.workoutDeviceNotice}>Der Trainer liefert Daten, unterstützt aber keine Zielwatt-Steuerung.</Text>}</View>
-    <View style={styles.workoutFacts}><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{workout.duration}</Text><Text style={styles.workoutFactLabel}>Gesamtlänge</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{segments.length}</Text><Text style={styles.workoutFactLabel}>Segmente</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>Ride Your Bike</Text><Text style={styles.workoutFactLabel}>Autor</Text></View></View>
+    <View style={styles.workoutFacts}><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{workout.duration}</Text><Text style={styles.workoutFactLabel}>Gesamtlänge</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{segments.length}</Text><Text style={styles.workoutFactLabel}>Segmente</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{workout.source?.author ?? 'Ride Your Bike'}</Text><Text style={styles.workoutFactLabel}>Autor</Text></View></View>
     <View style={styles.workoutSegmentsSection}><View style={styles.workoutSegmentsHeading}><Text style={styles.workoutSegmentsTitle}>Intervalle</Text><Text style={styles.workoutSegmentsCount}>{segments.length} Segmente</Text></View><View style={styles.workoutSegmentsList}>{segments.map((segment, index) => <View key={segment.id} style={styles.workoutSegmentRow}><View style={[styles.workoutSegmentMarker, segment.type === 'Ramp' ? styles.workoutSegmentMarkerRamp : segment.type === 'Recovery' || segment.type === 'Cool-down' ? styles.workoutSegmentMarkerRecovery : styles.workoutSegmentMarkerSteady]}><Text style={styles.workoutSegmentNumber}>{String(index + 1).padStart(2, '0')}</Text></View><View style={styles.workoutSegmentCopy}><Text style={styles.workoutSegmentType}>{segmentLabels[segment.type]}</Text><Text style={styles.workoutSegmentHint}>{segmentHints[segment.type]}</Text></View><View style={styles.workoutSegmentStats}><Text style={styles.workoutSegmentTarget}>{segment.targetWatts} W</Text><Text style={styles.workoutSegmentDuration}>{segment.seconds} Sek.</Text></View></View>)}</View></View>
   </View>;
 }

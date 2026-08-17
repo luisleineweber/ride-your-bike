@@ -296,6 +296,8 @@ export default function App() {
         </View>
       ) : activeTab === 'home' ? (
         isWide ? <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.homeScrollContent, styles.wideContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView> : <View style={[styles.content, styles.homeContent, isCompact && styles.homeContentCompact]}>{pageContent}</View>
+      ) : activeTab === 'workouts' ? (
+        <View style={[styles.content, styles.workoutListContent, isWide && styles.wideContent]}>{pageContent}</View>
       ) : (
         <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, isWide && styles.wideContent]} showsVerticalScrollIndicator={false}>
           {pageContent}
