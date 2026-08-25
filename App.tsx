@@ -5,7 +5,6 @@ import { Alert, Modal, PanResponder, Platform, Pressable, ScrollView, Share, Tex
 import { clearStoredCompletedRides, getCompletedRides, loadStoredCompletedRides, saveCompletedRide, type CompletedRide, type RideSample } from '@/domain/history';
 import type { TrainerMetrics } from '@/domain/trainer';
 import { defaultUserSettings, loadUserSettings, percentToWatts, saveUserSettings, type UserSettings } from '@/profile/user-settings';
-import { MockTrainer } from '@/trainers/mock-trainer';
 import { WebBluetoothManager } from '@/trainers/web-bluetooth-manager';
 import { BottomNav, type Tab } from '@/ui/BottomNav';
 import { colors } from '@/theme/colors';
@@ -16,20 +15,10 @@ import { HistoryScreen } from '@/features/history/HistoryScreen';
 import { HomeScreen } from '@/features/home/HomeScreen';
 import { MoreScreen, type IntegrationStatus } from '@/features/settings/SettingsScreen';
 import { ActiveRideScreen, type RideFinishResult } from '@/features/ride/ActiveRideScreen';
-import { createWorkoutSegments, getCatalogWorkout, IntervalSelectionScreen, WorkoutCatalogTabs, WorkoutDetailScreen, WorkoutPlayerEntryScreen, WorkoutSearchScreen, WorkoutStartButton, type WorkoutCategory, type WorkoutCollection, type WorkoutStartState } from '@/features/workouts/WorkoutCatalogScreen';
+import { createWorkoutSegments, getCatalogWorkout, IntervalSelectionScreen, WorkoutCatalogTabs, WorkoutDetailScreen, WorkoutSearchScreen, WorkoutStartButton, type WorkoutCategory, type WorkoutCollection, type WorkoutStartState } from '@/features/workouts/WorkoutCatalogScreen';
 import { buildStravaAuthorizationUrl, clearStravaToken, consumeStravaState, createStravaState, exchangeStravaCode, getStravaClientId, loadStravaToken, saveStravaToken } from '@/integrations/strava';
-const mockTrainer = new MockTrainer();
 
-type PlannedInterval = { id: string; name: string; watts: number; minutes: number };
 type ActiveRide = { kind: 'workout' | 'free'; title: string; segments: ReturnType<typeof createWorkoutSegments>; startedAt: string };
-
-const initialIntervals: PlannedInterval[] = [
-  { id: 'warmup', name: 'Warm-up', watts: 120, minutes: 5 },
-  { id: 'steady', name: 'Grundlage', watts: 165, minutes: 8 },
-  { id: 'tempo', name: 'Tempo', watts: 205, minutes: 6 },
-  { id: 'recovery', name: 'Erholung', watts: 110, minutes: 3 },
-  { id: 'finish', name: 'Finish', watts: 220, minutes: 5 },
-];
 
 const powerZoneColors = [colors.muted, colors.blue, colors.green, colors.accent, colors.red] as const;
 const powerZoneNames = ['Recovery', 'Endurance', 'Tempo', 'Threshold', 'High intensity'] as const;
@@ -43,9 +32,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [targetWatts, setTargetWatts] = useState(180);
   const [metrics, setMetrics] = useState<TrainerMetrics>({ power: 0, cadence: 0, speed: 0 });
-  const [trainerConnected, setTrainerConnected] = useState(Platform.OS !== 'web');
-  const [heartRateConnected, setHeartRateConnected] = useState(Platform.OS !== 'web');
-  const [trainerControlSupported, setTrainerControlSupported] = useState(Platform.OS !== 'web');
+  const [trainerConnected, setTrainerConnected] = useState(false);
+  const [heartRateConnected, setHeartRateConnected] = useState(false);
+  const [trainerControlSupported, setTrainerControlSupported] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showWorkoutSearch, setShowWorkoutSearch] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
@@ -61,15 +50,16 @@ export default function App() {
   const [favoriteWorkoutIds, setFavoriteWorkoutIds] = useState<string[]>([]);
   const [recentWorkoutIds, setRecentWorkoutIds] = useState<string[]>([]);
   const [editingPlanTitle, setEditingPlanTitle] = useState<string | null>(null);
-  const plannedIntervals = initialIntervals;
   const [draftWatts, setDraftWatts] = useState(180);
   const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
   const [ftpDraft, setFtpDraft] = useState(String(userSettings.ftp));
   const [appleHealthStatus, setAppleHealthStatus] = useState<IntegrationStatus>('disconnected');
   const [stravaStatus, setStravaStatus] = useState<IntegrationStatus>(() => loadStravaToken() ? 'connected' : 'disconnected');
   const [stravaError, setStravaError] = useState<string>();
-  const [historyRides, setHistoryRides] = useState<CompletedRide[]>(() => getCompletedRides([...loadStoredCompletedRides(), ...getCompletedRides()]));
-  const setTrainerTargetPower = useCallback((watts: number) => webBluetooth ? webBluetooth.setTargetPower(watts) : mockTrainer.setTargetPower(watts), [webBluetooth]);
+  const [historyRides, setHistoryRides] = useState<CompletedRide[]>(() => getCompletedRides(loadStoredCompletedRides()));
+  const setTrainerTargetPower = useCallback((watts: number) => webBluetooth
+    ? webBluetooth.setTargetPower(watts)
+    : Promise.reject(new Error('Geräteverbindungen sind auf diesem Gerät nicht verfügbar.')), [webBluetooth]);
 
   useEffect(() => {
     saveUserSettings(userSettings);
@@ -163,12 +153,7 @@ export default function App() {
         webBluetooth.dispose();
       };
     }
-    const unsubscribe = mockTrainer.onMetrics(setMetrics);
-    void mockTrainer.connect();
-    return () => {
-      unsubscribe();
-      void mockTrainer.disconnect();
-    };
+    return undefined;
   }, [webBluetooth]);
 
   useEffect(() => {
@@ -217,26 +202,25 @@ export default function App() {
   };
 
   const toggleTrainer = async () => {
+    if (!webBluetooth) throw new Error('Geräteverbindungen sind auf diesem Gerät nicht verfügbar.');
     if (trainerConnected) {
-      if (webBluetooth) await webBluetooth.disconnectTrainer();
-      else await mockTrainer.disconnect();
+      await webBluetooth.disconnectTrainer();
     } else {
-      if (webBluetooth) await webBluetooth.connectTrainer();
-      else await mockTrainer.connect();
+      await webBluetooth.connectTrainer();
     }
   };
 
   const connectTrainer = useCallback(async () => {
+    if (!webBluetooth) throw new Error('Geräteverbindungen sind auf diesem Gerät nicht verfügbar.');
     if (!trainerConnected) {
-      if (webBluetooth) await webBluetooth.connectTrainer();
-      else await mockTrainer.connect();
+      await webBluetooth.connectTrainer();
     }
   }, [trainerConnected, webBluetooth]);
 
   const connectHeartRate = useCallback(async () => {
+    if (!webBluetooth) throw new Error('Geräteverbindungen sind auf diesem Gerät nicht verfügbar.');
     if (!heartRateConnected) {
-      if (webBluetooth) await webBluetooth.connectHeartRate();
-      else setHeartRateConnected(true);
+      await webBluetooth.connectHeartRate();
     }
   }, [heartRateConnected, webBluetooth]);
 
@@ -397,7 +381,6 @@ export default function App() {
           isCompact={isCompact}
           metrics={metrics}
           targetWatts={targetWatts}
-          plannedIntervals={plannedIntervals}
           onOpenDevices={() => setShowDevices(true)}
           onOpenPlan={openPlan}
           onOpenPowerInput={(value) => openPowerInput(value)}
@@ -407,8 +390,8 @@ export default function App() {
           heartRateConnected={heartRateConnected}
         />
       )}
-      {activeTab === 'workouts' && (selectedWorkoutId ? <WorkoutDetailScreen workoutId={selectedWorkoutId} onBack={() => setSelectedWorkoutId(null)} ftp={userSettings.ftp} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} startState={workoutStartStatus} startError={workoutStartError} onStartWorkout={() => void startWorkout(selectedWorkoutId)} showStartAction={false} isFavorite={favoriteWorkoutIds.includes(selectedWorkoutId)} onToggleFavorite={() => toggleFavoriteWorkout(selectedWorkoutId)} /> : selectedWorkoutCategory ? <IntervalSelectionScreen category={selectedWorkoutCategory} onBack={() => setSelectedWorkoutCategory(null)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : showWorkoutSearch ? <WorkoutSearchScreen onBack={() => setShowWorkoutSearch(false)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : <WorkoutCatalogTabs initialCollection={workoutCollection} onOpenPlan={openPlan} onOpenCategory={setSelectedWorkoutCategory} onOpenWorkout={openWorkout} onOpenSearch={() => setShowWorkoutSearch(true)} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} maxHeartRate={userSettings.maxHeartRate} onMaxHeartRateChange={(maxHeartRate) => updateUserSettings({ maxHeartRate })} heartRateConnected={heartRateConnected} />)}
-      {activeTab === 'player' && (activeRide ? <ActiveRideScreen title={activeRide.title} segments={activeRide.segments} metrics={metrics} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} onSetTargetPower={setTrainerTargetPower} onReconnect={connectTrainer} onFinish={finishRide} /> : <WorkoutPlayerEntryScreen onOpenWorkouts={() => setActiveTab('workouts')} />)}
+      {activeTab === 'workouts' && (selectedWorkoutId ? <WorkoutDetailScreen workoutId={selectedWorkoutId} onBack={() => setSelectedWorkoutId(null)} onOpenDevices={() => setShowDevices(true)} ftp={userSettings.ftp} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} startState={workoutStartStatus} startError={workoutStartError} onStartWorkout={() => void startWorkout(selectedWorkoutId)} showStartAction={false} isFavorite={favoriteWorkoutIds.includes(selectedWorkoutId)} onToggleFavorite={() => toggleFavoriteWorkout(selectedWorkoutId)} /> : selectedWorkoutCategory ? <IntervalSelectionScreen category={selectedWorkoutCategory} onBack={() => setSelectedWorkoutCategory(null)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : showWorkoutSearch ? <WorkoutSearchScreen onBack={() => setShowWorkoutSearch(false)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : <WorkoutCatalogTabs initialCollection={workoutCollection} onOpenCategory={setSelectedWorkoutCategory} onOpenWorkout={openWorkout} onOpenSearch={() => setShowWorkoutSearch(true)} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} maxHeartRate={userSettings.maxHeartRate} onMaxHeartRateChange={(maxHeartRate) => updateUserSettings({ maxHeartRate })} heartRateConnected={heartRateConnected} />)}
+      {activeTab === 'player' && activeRide ? <ActiveRideScreen title={activeRide.title} segments={activeRide.segments} metrics={metrics} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} onSetTargetPower={setTrainerTargetPower} onReconnect={connectTrainer} onFinish={finishRide} /> : null}
       {activeTab === 'history' && <HistoryScreen rides={historyRides} />}
       {activeTab === 'more' && <MoreScreen settings={userSettings} onSettingsChange={updateUserSettings} onOpenDevices={() => setShowDevices(true)} appleHealthStatus={appleHealthStatus} stravaStatus={stravaStatus} stravaError={stravaError} onAppleHealthAction={() => Alert.alert('Apple Health', 'Apple Health ist nur in der nativen App verfügbar.')} onStravaAction={startStravaConnection} onOpenHelp={() => Alert.alert('Hilfe & Support', 'Verbinde zuerst deine Geräte. FTP und maximale Herzfrequenz steuern die Zonen und Workout-Ziele.')} onOpenPrivacy={() => Alert.alert('Datenschutz', 'Einstellungen werden lokal auf diesem Gerät gespeichert. Daten werden nur über eine von dir aktivierte Verbindung exportiert.')} onExportData={() => void exportPersonalData()} onResetPersonalData={resetPersonalData} />}
     </>
@@ -420,7 +403,7 @@ export default function App() {
       <View style={[styles.workoutStartDock, isDesktop && styles.desktopWorkoutStartDock]}><WorkoutStartButton workoutTitle="Workout" state={workoutStartStatus} errorMessage={workoutStartError} onPress={() => { if (selectedWorkoutId) void startWorkout(selectedWorkoutId); }} /></View>
     </View>
   ) : activeTab === 'home' ? (
-    isWide ? <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.homeScrollContent, styles.wideContent, isDesktop && styles.desktopContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView> : <View style={[styles.content, styles.homeContent, isCompact && styles.homeContentCompact]}>{pageContent}</View>
+    isDesktop ? <View style={[styles.content, styles.desktopHomeContent]}>{pageContent}</View> : isWide ? <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.homeScrollContent, styles.wideContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView> : <View style={[styles.content, styles.homeContent, isCompact && styles.homeContentCompact]}>{pageContent}</View>
   ) : activeTab === 'workouts' ? (
     <View style={[styles.content, styles.workoutListContent, isWide && styles.wideContent, isDesktop && styles.desktopContent]}>{pageContent}</View>
   ) : (

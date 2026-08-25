@@ -11,7 +11,6 @@ export function BottomNav({ activeTab, onChange, hidden = false, variant = 'bott
   const items: Array<{ tab: Tab; icon: NavigationIconName; label: string; hint: string }> = [
     { tab: 'home', icon: 'home', label: 'Start', hint: 'Startseite öffnen' },
     { tab: 'workouts', icon: 'workouts', label: 'Workouts', hint: 'Workout-Auswahl öffnen' },
-    { tab: 'player', icon: 'player', label: 'Fahrt', hint: 'Workout-Player öffnen' },
     { tab: 'history', icon: 'history', label: 'Verlauf', hint: 'Abgeschlossene Fahrten öffnen' },
     { tab: 'more', icon: 'more', label: 'Mehr', hint: 'Weitere Einstellungen öffnen' },
   ];

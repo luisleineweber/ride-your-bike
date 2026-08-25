@@ -2,24 +2,26 @@
 
 Ride Your Bike ist eine mobile-first Expo-/TypeScript-App für Indoor-Cycling. Sie soll Trainer- und Herzfrequenzdaten übersichtlich anzeigen und den nächsten Trainingsschritt schnell erreichbar machen: verbinden, Zielwatt setzen oder ein Workout auswählen.
 
-> Aktueller Stand: früher MVP-/UI-Prototyp. Die Live-Daten kommen derzeit vom `MockTrainer`; eine echte Bluetooth-FTMS-Verbindung und der vollständige Workout-Player sind noch in Arbeit.
+> Die Web-Version nutzt Web Bluetooth für FTMS-Trainer und Herzfrequenzsensoren. Ohne verbundene Geräte zeigt sie keine simulierten Live-Werte.
 
 ## Aktuelle Funktionen
 
 - Home-Dashboard mit Leistung, Kadenz, Geschwindigkeit und Herzfrequenz
 - Zielwatt-Anpassung per +/- und über eine Intervallplanung
-- simulierte, reproduzierbare Sensordaten mit `MockTrainer`
+- echte Web-Bluetooth-Verbindung für FTMS-Trainer und Herzfrequenzsensoren
 - Geräteansicht für Trainer und Herzfrequenzband
-- Workout-Katalog mit eigenen Plänen, strukturierten Kategorien und Herzfrequenz-Workouts
+- Workout-Katalog mit strukturierten Kategorien und Herzfrequenz-Workouts
 - Kategorieansicht mit Dauer, Intensität, TSS und Intervallvorschau
 - Verlauf als vorbereitete Trainingsansicht
 - persönliche FTP- und Maximalpuls-Werte mit lokaler Speicherung im Browser
 - responsive Oberfläche für Smartphone und Desktop-Web
+- pausierbarer Workout-Player mit Abschluss und Verlaufseintrag
 
 ## Voraussetzungen
 
 - Node.js mit npm
 - für die mobile Entwicklung: Expo Go oder ein passendes Expo-Setup
+- für Bluetooth im Web: Chrome oder Edge über `https://` oder `localhost`
 
 ## Starten
 
@@ -34,6 +36,26 @@ Web-Version starten:
 ```bash
 npm run web
 ```
+
+### Strava im Web
+
+Strava benötigt eine registrierte Anwendung und einen serverseitigen Token-Tausch.
+Kopiere `.env.example` nach `.env` und setze die Web-Variablen.
+
+Starte den lokalen Token-Proxy mit den Server-Variablen:
+
+```powershell
+$env:STRAVA_CLIENT_ID="deine-client-id"
+$env:STRAVA_CLIENT_SECRET="dein-client-secret"
+$env:STRAVA_WEB_ORIGIN="http://localhost:8081"
+npm run strava:server
+```
+
+Setze danach `EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL=http://localhost:8787/token`.
+Das Strava-Secret bleibt im Proxy und wird nicht in den Web-Bundle geschrieben.
+
+Der Client verarbeitet den OAuth-Callback. Der Client-Secret bleibt auf dem Server.
+Ohne diese Variablen zeigt die App den fehlenden Konfigurationsschritt an.
 
 Expo-Entwicklungsserver starten:
 
@@ -65,13 +87,13 @@ Die App trennt plattformunabhängige Domänenlogik von den Trainer-Adaptern:
 ```text
 App.tsx                  Screens und UI-Komponenten
 src/domain/              Trainer-, Workout- und Zeitlogik
-src/trainers/            TrainerAdapter und MockTrainer
+src/trainers/            Web-Bluetooth-Adapter
 src/profile/             FTP-/Herzfrequenzprofil und Speicherung
 src/theme/               Farb- und Design-Tokens
 assets/                  App-Icons und Splash-Assets
 ```
 
-Der zentrale Vertrag für Trainer ist `TrainerAdapter`. Dadurch kann der Mock-Trainer später durch Web-Bluetooth/FTMS oder einen nativen Adapter ersetzt werden, ohne die Workout- und UI-Logik an ein konkretes Bluetooth-API zu binden.
+Der Web-Bluetooth-Adapter verbindet FTMS-Trainer und Herzfrequenzsensoren, ohne die Workout- und UI-Logik an eine konkrete Bluetooth-API zu binden.
 
 ## Roadmap
 
@@ -81,7 +103,7 @@ Der zentrale Vertrag für Trainer ist `TrainerAdapter`. Dadurch kann der Mock-Tr
 - Steuerung von Zielwatt und Resistance, abhängig von den Fähigkeiten des Trainers
 - später ein nativer BLE-Adapter für Expo Development Builds
 
-Cloud-Sync, Accounts, Live Activities und automatische Uploads zu Drittanbietern gehören derzeit nicht zum MVP.
+Cloud-Sync, Accounts, Live Activities und automatische Strava-Uploads gehören derzeit nicht zum MVP.
 
 ## Design
 
