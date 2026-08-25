@@ -2,9 +2,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, PanResponder, Platform, Pressable, ScrollView, Share, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { clearStoredCompletedRides, getCompletedRides, loadStoredCompletedRides, saveCompletedRide, type CompletedRide, type RideSample } from '@/domain/history';
 import type { TrainerMetrics } from '@/domain/trainer';
 import { defaultUserSettings, loadUserSettings, percentToWatts, saveUserSettings, type UserSettings } from '@/profile/user-settings';
 import { MockTrainer } from '@/trainers/mock-trainer';
+import { WebBluetoothManager } from '@/trainers/web-bluetooth-manager';
 import { BottomNav, type Tab } from '@/ui/BottomNav';
 import { colors } from '@/theme/colors';
 import { styles } from '@/ui/app-styles';
@@ -13,12 +15,13 @@ import { DeviceManagerScreen } from '@/features/devices/DeviceManagerScreen';
 import { HistoryScreen } from '@/features/history/HistoryScreen';
 import { HomeScreen } from '@/features/home/HomeScreen';
 import { MoreScreen, type IntegrationStatus } from '@/features/settings/SettingsScreen';
-import { ActiveRideScreen } from '@/features/ride/ActiveRideScreen';
+import { ActiveRideScreen, type RideFinishResult } from '@/features/ride/ActiveRideScreen';
 import { createWorkoutSegments, getCatalogWorkout, IntervalSelectionScreen, WorkoutCatalogTabs, WorkoutDetailScreen, WorkoutPlayerEntryScreen, WorkoutSearchScreen, WorkoutStartButton, type WorkoutCategory, type WorkoutCollection, type WorkoutStartState } from '@/features/workouts/WorkoutCatalogScreen';
+import { buildStravaAuthorizationUrl, clearStravaToken, consumeStravaState, createStravaState, exchangeStravaCode, getStravaClientId, loadStravaToken, saveStravaToken } from '@/integrations/strava';
 const mockTrainer = new MockTrainer();
 
 type PlannedInterval = { id: string; name: string; watts: number; minutes: number };
-type ActiveRide = { kind: 'workout' | 'free'; title: string; segments: ReturnType<typeof createWorkoutSegments> };
+type ActiveRide = { kind: 'workout' | 'free'; title: string; segments: ReturnType<typeof createWorkoutSegments>; startedAt: string };
 
 const initialIntervals: PlannedInterval[] = [
   { id: 'warmup', name: 'Warm-up', watts: 120, minutes: 5 },
@@ -34,12 +37,15 @@ const powerZoneNames = ['Recovery', 'Endurance', 'Tempo', 'Threshold', 'High int
 export default function App() {
   const { width, height } = useWindowDimensions();
   const isWide = width >= 820;
+  const isDesktop = Platform.OS === 'web' && width >= 1024;
   const isCompact = height < 900;
+  const webBluetooth = useMemo(() => Platform.OS === 'web' ? new WebBluetoothManager() : null, []);
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [targetWatts, setTargetWatts] = useState(180);
-  const [metrics, setMetrics] = useState<TrainerMetrics>({ power: 180, cadence: 92, speed: 28.6, heartRate: 148 });
-  const [trainerConnected, setTrainerConnected] = useState(true);
-  const [heartRateConnected, setHeartRateConnected] = useState(true);
+  const [metrics, setMetrics] = useState<TrainerMetrics>({ power: 0, cadence: 0, speed: 0 });
+  const [trainerConnected, setTrainerConnected] = useState(Platform.OS !== 'web');
+  const [heartRateConnected, setHeartRateConnected] = useState(Platform.OS !== 'web');
+  const [trainerControlSupported, setTrainerControlSupported] = useState(Platform.OS !== 'web');
   const [showDevices, setShowDevices] = useState(false);
   const [showWorkoutSearch, setShowWorkoutSearch] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
@@ -60,9 +66,10 @@ export default function App() {
   const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
   const [ftpDraft, setFtpDraft] = useState(String(userSettings.ftp));
   const [appleHealthStatus, setAppleHealthStatus] = useState<IntegrationStatus>('disconnected');
-  const [stravaStatus, setStravaStatus] = useState<IntegrationStatus>('disconnected');
-  const trainerControlSupported = true;
-  const setTrainerTargetPower = useCallback((watts: number) => mockTrainer.setTargetPower(watts), []);
+  const [stravaStatus, setStravaStatus] = useState<IntegrationStatus>(() => loadStravaToken() ? 'connected' : 'disconnected');
+  const [stravaError, setStravaError] = useState<string>();
+  const [historyRides, setHistoryRides] = useState<CompletedRide[]>(() => getCompletedRides([...loadStoredCompletedRides(), ...getCompletedRides()]));
+  const setTrainerTargetPower = useCallback((watts: number) => webBluetooth ? webBluetooth.setTargetPower(watts) : mockTrainer.setTargetPower(watts), [webBluetooth]);
 
   useEffect(() => {
     saveUserSettings(userSettings);
@@ -72,14 +79,28 @@ export default function App() {
     setUserSettings((current) => ({ ...current, ...updates }));
   };
 
-  const startIntegrationAction = (status: IntegrationStatus, setStatus: (next: IntegrationStatus) => void) => {
-    if (status === 'connecting') return;
-    if (status === 'connected') {
-      setStatus('disconnected');
+  const startStravaConnection = () => {
+    if (stravaStatus === 'connecting') return;
+    if (stravaStatus === 'connected') {
+      clearStravaToken();
+      setStravaStatus('disconnected');
+      setStravaError(undefined);
       return;
     }
-    setStatus('connecting');
-    setTimeout(() => setStatus('connected'), 800);
+    if (Platform.OS !== 'web' || typeof window === 'undefined') {
+      setStravaStatus('error');
+      setStravaError('Strava OAuth ist in dieser Web-Version verfügbar.');
+      return;
+    }
+    const clientId = getStravaClientId();
+    if (!clientId) {
+      setStravaStatus('error');
+      setStravaError('Setze EXPO_PUBLIC_STRAVA_CLIENT_ID, bevor du Strava verbindest.');
+      return;
+    }
+    setStravaError(undefined);
+    setStravaStatus('connecting');
+    window.location.assign(buildStravaAuthorizationUrl(clientId, createStravaState()));
   };
 
   const exportPersonalData = async () => {
@@ -118,24 +139,73 @@ export default function App() {
         onPress: () => {
           setUserSettings(defaultUserSettings);
           setAppleHealthStatus('disconnected');
+          clearStravaToken();
           setStravaStatus('disconnected');
+          setStravaError(undefined);
+          clearStoredCompletedRides();
+          setHistoryRides([]);
         },
       },
     ]);
   };
 
   useEffect(() => {
+    if (webBluetooth) {
+      const unsubscribeMetrics = webBluetooth.onMetrics(setMetrics);
+      const unsubscribeConnection = webBluetooth.onConnection(({ trainerConnected: connectedTrainer, heartRateConnected: connectedHeartRate, trainerControlSupported: supportsControl }) => {
+        setTrainerConnected(connectedTrainer);
+        setHeartRateConnected(connectedHeartRate);
+        setTrainerControlSupported(supportsControl);
+      });
+      return () => {
+        unsubscribeMetrics();
+        unsubscribeConnection();
+        webBluetooth.dispose();
+      };
+    }
     const unsubscribe = mockTrainer.onMetrics(setMetrics);
     void mockTrainer.connect();
     return () => {
       unsubscribe();
       void mockTrainer.disconnect();
     };
-  }, []);
+  }, [webBluetooth]);
 
   useEffect(() => {
-    void mockTrainer.setTargetPower(targetWatts);
-  }, [targetWatts]);
+    if (trainerConnected) void setTrainerTargetPower(targetWatts).catch(() => undefined);
+  }, [targetWatts, trainerConnected, setTrainerTargetPower]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const error = params.get('error');
+    if (!code && !error) return;
+    const expectedState = consumeStravaState();
+    if (error) {
+      setStravaStatus('error');
+      setStravaError('Die Strava-Anmeldung wurde abgebrochen.');
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+    if (!code || !expectedState || expectedState !== params.get('state')) {
+      setStravaStatus('error');
+      setStravaError('Die Strava-Anmeldung ist ungültig. Starte sie erneut.');
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+    setStravaStatus('connecting');
+    void exchangeStravaCode(code).then((token) => {
+      saveStravaToken(token);
+      setStravaStatus('connected');
+      setStravaError(undefined);
+      window.history.replaceState({}, '', window.location.pathname);
+    }).catch((caughtError) => {
+      setStravaStatus('error');
+      setStravaError(caughtError instanceof Error ? caughtError.message : 'Strava konnte die Anmeldung nicht abschließen.');
+      window.history.replaceState({}, '', window.location.pathname);
+    });
+  }, []);
 
   useEffect(() => {
     setWorkoutStartState('ready');
@@ -148,23 +218,33 @@ export default function App() {
 
   const toggleTrainer = async () => {
     if (trainerConnected) {
-      await mockTrainer.disconnect();
+      if (webBluetooth) await webBluetooth.disconnectTrainer();
+      else await mockTrainer.disconnect();
     } else {
-      await mockTrainer.connect();
+      if (webBluetooth) await webBluetooth.connectTrainer();
+      else await mockTrainer.connect();
     }
-    setTrainerConnected((value) => !value);
   };
 
   const connectTrainer = useCallback(async () => {
     if (!trainerConnected) {
-      await mockTrainer.connect();
-      setTrainerConnected(true);
+      if (webBluetooth) await webBluetooth.connectTrainer();
+      else await mockTrainer.connect();
     }
-  }, [trainerConnected]);
+  }, [trainerConnected, webBluetooth]);
 
   const connectHeartRate = useCallback(async () => {
-    if (!heartRateConnected) setHeartRateConnected(true);
-  }, [heartRateConnected]);
+    if (!heartRateConnected) {
+      if (webBluetooth) await webBluetooth.connectHeartRate();
+      else setHeartRateConnected(true);
+    }
+  }, [heartRateConnected, webBluetooth]);
+
+  const toggleHeartRate = useCallback(async () => {
+    if (!heartRateConnected) return connectHeartRate();
+    if (webBluetooth) await webBluetooth.disconnectHeartRate();
+    else setHeartRateConnected(false);
+  }, [connectHeartRate, heartRateConnected, webBluetooth]);
 
   const openPlan = (planTitle?: string) => {
     setDraftWatts(targetWatts);
@@ -205,6 +285,7 @@ export default function App() {
         kind: 'free',
         title: 'Freie Fahrt',
         segments: [{ id: 'free-ride', type: 'Steady', seconds: 60 * 60, targetWatts: watts }],
+        startedAt: new Date().toISOString(),
       });
       setActiveTab('player');
     }
@@ -238,7 +319,7 @@ export default function App() {
       const workout = getCatalogWorkout(workoutId);
       if (!workout) throw new Error('Workout nicht gefunden.');
       await setTrainerTargetPower(targetWatts);
-      setActiveRide({ kind: 'workout', title: workout.title, segments: createWorkoutSegments(workout, userSettings.ftp) });
+      setActiveRide({ kind: 'workout', title: workout.title, segments: createWorkoutSegments(workout, userSettings.ftp), startedAt: new Date().toISOString() });
       setActiveTab('player');
       setWorkoutStartState('ready');
     } catch {
@@ -247,10 +328,56 @@ export default function App() {
     }
   };
 
-  const finishRide = () => {
-    Alert.alert('Fahrt beenden?', 'Die aktuelle Fahrt wird beendet und der Live-Modus geschlossen.', [
+  const finishRide = (result: RideFinishResult) => {
+    const save = () => {
+      if (result.completed && activeRide) {
+        const baseSample = result.samples[0] ?? { elapsedSeconds: 0, power: metrics.power, heartRate: metrics.heartRate ?? 0, cadence: metrics.cadence, speed: metrics.speed };
+        const samples = result.samples.length >= 3 ? result.samples : [
+          baseSample,
+          { ...baseSample, elapsedSeconds: Math.max(0, result.elapsedSeconds - 1) },
+          { ...baseSample, elapsedSeconds: result.elapsedSeconds },
+        ];
+        const average = (values: number[]) => values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : 0;
+        const averagePower = average(samples.map((sample) => sample.power));
+        const averageHeartRate = average(samples.map((sample) => sample.heartRate).filter((value) => value > 0));
+        const ride: CompletedRide = {
+          id: `ride-${Date.now()}`,
+          title: activeRide.title,
+          subtitle: activeRide.kind === 'workout' ? 'Intervalle' : 'Endurance',
+          startedAt: result.startedAt,
+          durationSeconds: result.elapsedSeconds,
+          distanceKm: Number((samples.reduce((sum, sample) => sum + sample.speed, 0) / samples.length * result.elapsedSeconds / 3600).toFixed(1)),
+          averagePower,
+          normalizedPower: averagePower,
+          maxPower: Math.max(...samples.map((sample) => sample.power), 0),
+          averageHeartRate,
+          maxHeartRate: Math.max(...samples.map((sample) => sample.heartRate), 0),
+          averageCadence: average(samples.map((sample) => sample.cadence)),
+          calories: Math.round(averagePower * result.elapsedSeconds / 3600 * 0.9),
+          status: 'completed',
+          samples,
+          intervals: activeRide.segments.map((segment) => ({
+            id: segment.id,
+            name: segment.type,
+            type: segment.type === 'Recovery' || segment.type === 'Cool-down' ? 'recovery' : segment.type === 'Ramp' ? 'interval' : segment.type === 'Warm-up' ? 'warmup' : 'steady',
+            durationSeconds: segment.seconds,
+            averagePower: segment.targetWatts,
+          })),
+        };
+        saveCompletedRide(ride);
+        setHistoryRides((rides) => [ride, ...rides]);
+      }
+      setActiveRide(null);
+      setActiveTab('history');
+    };
+
+    if (result.completed) {
+      save();
+      return;
+    }
+    Alert.alert('Fahrt beenden?', 'Die aktuelle Fahrt wird beendet und als unvollständig verworfen.', [
       { text: 'Weiterfahren', style: 'cancel' },
-      { text: 'Beenden', style: 'destructive', onPress: () => { setActiveRide(null); setActiveTab('history'); } },
+      { text: 'Beenden', style: 'destructive', onPress: save },
     ]);
   };
 
@@ -266,6 +393,7 @@ export default function App() {
       {activeTab === 'home' && (
         <HomeScreen
           isWide={isWide}
+          isDesktop={isDesktop}
           isCompact={isCompact}
           metrics={metrics}
           targetWatts={targetWatts}
@@ -281,33 +409,46 @@ export default function App() {
       )}
       {activeTab === 'workouts' && (selectedWorkoutId ? <WorkoutDetailScreen workoutId={selectedWorkoutId} onBack={() => setSelectedWorkoutId(null)} ftp={userSettings.ftp} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} startState={workoutStartStatus} startError={workoutStartError} onStartWorkout={() => void startWorkout(selectedWorkoutId)} showStartAction={false} isFavorite={favoriteWorkoutIds.includes(selectedWorkoutId)} onToggleFavorite={() => toggleFavoriteWorkout(selectedWorkoutId)} /> : selectedWorkoutCategory ? <IntervalSelectionScreen category={selectedWorkoutCategory} onBack={() => setSelectedWorkoutCategory(null)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : showWorkoutSearch ? <WorkoutSearchScreen onBack={() => setShowWorkoutSearch(false)} onOpenWorkout={openWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} /> : <WorkoutCatalogTabs initialCollection={workoutCollection} onOpenPlan={openPlan} onOpenCategory={setSelectedWorkoutCategory} onOpenWorkout={openWorkout} onOpenSearch={() => setShowWorkoutSearch(true)} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={toggleFavoriteWorkout} recentWorkoutIds={recentWorkoutIds} maxHeartRate={userSettings.maxHeartRate} onMaxHeartRateChange={(maxHeartRate) => updateUserSettings({ maxHeartRate })} heartRateConnected={heartRateConnected} />)}
       {activeTab === 'player' && (activeRide ? <ActiveRideScreen title={activeRide.title} segments={activeRide.segments} metrics={metrics} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} onSetTargetPower={setTrainerTargetPower} onReconnect={connectTrainer} onFinish={finishRide} /> : <WorkoutPlayerEntryScreen onOpenWorkouts={() => setActiveTab('workouts')} />)}
-      {activeTab === 'history' && <HistoryScreen />}
-      {activeTab === 'more' && <MoreScreen settings={userSettings} onSettingsChange={updateUserSettings} onOpenDevices={() => setShowDevices(true)} appleHealthStatus={appleHealthStatus} stravaStatus={stravaStatus} onAppleHealthAction={() => startIntegrationAction(appleHealthStatus, setAppleHealthStatus)} onStravaAction={() => startIntegrationAction(stravaStatus, setStravaStatus)} onOpenHelp={() => Alert.alert('Hilfe & Support', 'Verbinde zuerst deine Geräte. FTP und maximale Herzfrequenz steuern die Zonen und Workout-Ziele.')} onOpenPrivacy={() => Alert.alert('Datenschutz', 'Einstellungen werden lokal auf diesem Gerät gespeichert. Daten werden nur über eine von dir aktivierte Verbindung exportiert.')} onExportData={() => void exportPersonalData()} onResetPersonalData={resetPersonalData} />}
+      {activeTab === 'history' && <HistoryScreen rides={historyRides} />}
+      {activeTab === 'more' && <MoreScreen settings={userSettings} onSettingsChange={updateUserSettings} onOpenDevices={() => setShowDevices(true)} appleHealthStatus={appleHealthStatus} stravaStatus={stravaStatus} stravaError={stravaError} onAppleHealthAction={() => Alert.alert('Apple Health', 'Apple Health ist nur in der nativen App verfügbar.')} onStravaAction={startStravaConnection} onOpenHelp={() => Alert.alert('Hilfe & Support', 'Verbinde zuerst deine Geräte. FTP und maximale Herzfrequenz steuern die Zonen und Workout-Ziele.')} onOpenPrivacy={() => Alert.alert('Datenschutz', 'Einstellungen werden lokal auf diesem Gerät gespeichert. Daten werden nur über eine von dir aktivierte Verbindung exportiert.')} onExportData={() => void exportPersonalData()} onResetPersonalData={resetPersonalData} />}
     </>
   );
+
+  const pageLayout = isWorkoutDetail ? (
+    <View style={styles.detailLayout}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.detailScrollContent, isWide && styles.wideContent, isDesktop && styles.desktopContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView>
+      <View style={[styles.workoutStartDock, isDesktop && styles.desktopWorkoutStartDock]}><WorkoutStartButton workoutTitle="Workout" state={workoutStartStatus} errorMessage={workoutStartError} onPress={() => { if (selectedWorkoutId) void startWorkout(selectedWorkoutId); }} /></View>
+    </View>
+  ) : activeTab === 'home' ? (
+    isWide ? <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.homeScrollContent, styles.wideContent, isDesktop && styles.desktopContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView> : <View style={[styles.content, styles.homeContent, isCompact && styles.homeContentCompact]}>{pageContent}</View>
+  ) : activeTab === 'workouts' ? (
+    <View style={[styles.content, styles.workoutListContent, isWide && styles.wideContent, isDesktop && styles.desktopContent]}>{pageContent}</View>
+  ) : (
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, isWide && styles.wideContent, isDesktop && styles.desktopContent]} showsVerticalScrollIndicator={false}>
+      {pageContent}
+    </ScrollView>
+  );
+
+  const navigation = <BottomNav variant={isDesktop ? 'sidebar' : 'bottom'} hidden={Boolean(activeRide)} activeTab={activeTab} onChange={(tab) => { setActiveTab(tab); if (tab !== 'workouts') setShowWorkoutSearch(false); }} />;
 
   return (
     <View style={styles.app}>
       <StatusBar style="dark" />
-      {isWorkoutDetail ? (
-        <View style={styles.detailLayout}>
-          <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.detailScrollContent, isWide && styles.wideContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView>
-          <View style={styles.workoutStartDock}><WorkoutStartButton workoutTitle="Workout" state={workoutStartStatus} errorMessage={workoutStartError} onPress={() => { if (selectedWorkoutId) void startWorkout(selectedWorkoutId); }} /></View>
+      {isDesktop ? (
+        <View style={styles.desktopShell}>
+          <View style={styles.desktopSidebar}>
+            <View style={styles.desktopBrand} accessibilityRole="header">
+              <Text style={styles.desktopBrandLine}>RIDE</Text>
+              <Text style={styles.desktopBrandAccent}>YOUR BIKE</Text>
+            </View>
+            {navigation}
+          </View>
+          <View style={styles.desktopMain}>{pageLayout}</View>
         </View>
-      ) : activeTab === 'home' ? (
-        isWide ? <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, styles.homeScrollContent, styles.wideContent]} showsVerticalScrollIndicator={false}>{pageContent}</ScrollView> : <View style={[styles.content, styles.homeContent, isCompact && styles.homeContentCompact]}>{pageContent}</View>
-      ) : activeTab === 'workouts' ? (
-        <View style={[styles.content, styles.workoutListContent, isWide && styles.wideContent]}>{pageContent}</View>
-      ) : (
-        <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content, isWide && styles.wideContent]} showsVerticalScrollIndicator={false}>
-          {pageContent}
-        </ScrollView>
-      )}
-
-      <BottomNav hidden={Boolean(activeRide)} activeTab={activeTab} onChange={(tab) => { setActiveTab(tab); if (tab !== 'workouts') setShowWorkoutSearch(false); }} />
+      ) : <>{pageLayout}{navigation}</>}
 
       <Modal visible={showDevices} animationType="slide" onRequestClose={() => setShowDevices(false)}>
-        <DeviceManagerScreen trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} onToggleTrainer={toggleTrainer} onToggleHeartRate={() => setHeartRateConnected((value) => !value)} onConnectTrainer={connectTrainer} onConnectHeartRate={connectHeartRate} onClose={() => setShowDevices(false)} />
+        <DeviceManagerScreen trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} trainerControlSupported={trainerControlSupported} onToggleTrainer={toggleTrainer} onToggleHeartRate={toggleHeartRate} onConnectTrainer={connectTrainer} onConnectHeartRate={connectHeartRate} onClose={() => setShowDevices(false)} />
       </Modal>
 
       <Modal visible={showPlan} transparent animationType="slide" onRequestClose={() => setShowPlan(false)}>
