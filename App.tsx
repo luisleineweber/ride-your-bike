@@ -4,7 +4,7 @@ import { Alert, Modal, PanResponder, Platform, Pressable, ScrollView, Share, Tex
 
 import { clearStoredCompletedRides, getCompletedRides, loadStoredCompletedRides, saveCompletedRide, type CompletedRide, type RideSample } from '@/domain/history';
 import type { TrainerMetrics } from '@/domain/trainer';
-import { defaultUserSettings, loadUserSettings, percentToWatts, saveUserSettings, type UserSettings } from '@/profile/user-settings';
+import { clampNumber, defaultUserSettings, loadUserSettings, percentToWatts, saveUserSettings, type UserSettings } from '@/profile/user-settings';
 import { WebBluetoothManager } from '@/trainers/web-bluetooth-manager';
 import { BottomNav, type Tab } from '@/ui/BottomNav';
 import { colors } from '@/theme/colors';
@@ -69,7 +69,12 @@ export default function App() {
   }, [userSettings]);
 
   const updateUserSettings = (updates: Partial<UserSettings>) => {
-    setUserSettings((current) => ({ ...current, ...updates }));
+    setUserSettings((current) => ({
+      ...current,
+      ...updates,
+      ftp: updates.ftp === undefined ? current.ftp : clampNumber(updates.ftp, 50, 500, current.ftp),
+      maxHeartRate: updates.maxHeartRate === undefined ? current.maxHeartRate : clampNumber(updates.maxHeartRate, 100, 240, current.maxHeartRate),
+    }));
   };
 
   const startStravaConnection = () => {

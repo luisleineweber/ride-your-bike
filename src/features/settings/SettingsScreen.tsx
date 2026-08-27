@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import type { UserSettings } from '@/profile/user-settings';
 import { colors } from '@/theme/colors';
 import { styles } from '@/ui/app-styles';
@@ -92,27 +92,54 @@ export function MoreScreen({
 
 function SettingsSlider({ label, description, value, unit, min, max, step, onChange, allowDirectInput = false, disabled = false }: { label: string; description: string; value: number; unit: string; min: number; max: number; step: number; onChange: (value: number) => void; allowDirectInput?: boolean; disabled?: boolean }) {
   const [trackWidth, setTrackWidth] = useState(0);
-  const [isFocused, setIsFocused] = useState(false);
+  const [trackPageX, setTrackPageX] = useState<number | null>(null);
+  const [isTrackFocused, setIsTrackFocused] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
   const [isPressed, setIsPressed] = useState(false);
-  const [inputValue, setInputValue] = useState(String(value));
+  const [inputValue, setInputValue] = useState(String(Number.isFinite(value) ? value : min));
   const [inputError, setInputError] = useState(false);
-  const percentage = ((value - min) / (max - min)) * 100;
+  const trackRef = useRef<View>(null);
+
+  const normalizeValue = useCallback((candidate: number) => {
+    if (!Number.isFinite(candidate)) return min;
+    const stepped = min + Math.round((candidate - min) / step) * step;
+    return Math.min(max, Math.max(min, stepped));
+  }, [max, min, step]);
+  const safeValue = normalizeValue(value);
+  const percentage = ((safeValue - min) / (max - min)) * 100;
 
   useEffect(() => {
-    setInputValue(String(value));
-  }, [value]);
+    setInputValue(String(safeValue));
+    if (!Number.isFinite(value)) onChange(safeValue);
+  }, [onChange, safeValue, value]);
 
-  const normalizeValue = (candidate: number) => Math.min(max, Math.max(min, Math.round(candidate / step) * step));
   const updateFromPosition = (position: number) => {
     if (!trackWidth || disabled) return;
     const next = min + (Math.max(0, Math.min(trackWidth, position)) / trackWidth) * (max - min);
     onChange(normalizeValue(next));
   };
+  const updateFromResponderEvent = useCallback((event: GestureResponderEvent) => {
+    const nativeEvent = event.nativeEvent;
+    const locationX = Number(nativeEvent.locationX);
+    if (Number.isFinite(locationX)) {
+      updateFromPosition(locationX);
+      return;
+    }
+    const pageX = Number(nativeEvent.pageX);
+    if (Number.isFinite(pageX) && trackPageX !== null) updateFromPosition(pageX - trackPageX);
+  }, [trackPageX, trackWidth, disabled, min, max, normalizeValue, onChange]);
+  const measureTrack = useCallback(() => {
+    trackRef.current?.measureInWindow((x) => setTrackPageX(x));
+  }, []);
+  const handleTrackLayout = useCallback((event: LayoutChangeEvent) => {
+    setTrackWidth(event.nativeEvent.layout.width);
+    if (Platform.OS !== 'web') measureTrack();
+  }, [measureTrack]);
   const commitInput = () => {
     const next = Number(inputValue);
     if (!Number.isFinite(next) || inputValue.trim() === '') {
       setInputError(true);
-      setInputValue(String(value));
+      setInputValue(String(safeValue));
       return;
     }
     const normalized = normalizeValue(next);
@@ -120,18 +147,83 @@ function SettingsSlider({ label, description, value, unit, min, max, step, onCha
     setInputValue(String(normalized));
     setInputError(false);
   };
-  const panResponder = PanResponder.create({
+  const panResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => !disabled,
-    onPanResponderMove: (_, gestureState) => updateFromPosition((percentage / 100) * trackWidth + gestureState.dx),
-  });
+    onMoveShouldSetPanResponder: () => !disabled,
+    onPanResponderGrant: (event) => {
+      setIsPressed(true);
+      updateFromResponderEvent(event);
+    },
+    onPanResponderMove: updateFromResponderEvent,
+    onPanResponderRelease: () => setIsPressed(false),
+    onPanResponderTerminate: () => setIsPressed(false),
+    onPanResponderTerminationRequest: () => false,
+  }), [disabled, updateFromResponderEvent]);
+
+  const webRangeInputStyle: CSSProperties = {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+    margin: 0,
+    opacity: 0,
+    cursor: disabled ? 'default' : 'ew-resize',
+  };
+  const webRangeInput = Platform.OS === 'web' ? createElement('input', {
+    type: 'range',
+    min,
+    max,
+    step,
+    value: safeValue,
+    disabled,
+    'aria-label': `${label} einstellen`,
+    onChange: (event: { currentTarget: { value: string } }) => {
+      const next = Number(event.currentTarget.value);
+      if (Number.isFinite(next)) onChange(normalizeValue(next));
+    },
+    onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+      const next = event.key === 'Home'
+        ? min
+        : event.key === 'End'
+          ? max
+          : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+            ? safeValue - step
+            : event.key === 'ArrowRight' || event.key === 'ArrowUp'
+              ? safeValue + step
+              : null;
+      if (next === null) return;
+      event.preventDefault();
+      onChange(normalizeValue(next));
+    },
+    onFocus: () => setIsTrackFocused(true),
+    onBlur: () => setIsTrackFocused(false),
+    onMouseDown: () => setIsPressed(true),
+    onMouseUp: () => setIsPressed(false),
+    style: webRangeInputStyle,
+  }) : null;
+  const nativeAccessibilityProps = Platform.OS === 'web' ? {} : {
+    accessibilityRole: 'adjustable' as const,
+    accessibilityLabel: `${label} einstellen`,
+    accessibilityState: { disabled },
+    accessibilityValue: { min, max, now: safeValue },
+    accessibilityActions: [{ name: 'increment' as const }, { name: 'decrement' as const }],
+    onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+      const delta = event.nativeEvent.actionName === 'increment' ? step : event.nativeEvent.actionName === 'decrement' ? -step : 0;
+      if (delta) onChange(normalizeValue(safeValue + delta));
+    },
+  };
 
   return <View style={[styles.sliderBlock, disabled && localStyles.sliderDisabled]}>
-    <View style={styles.sliderHeader}><View style={[styles.sliderCopy, localStyles.sliderCopy]}><Text style={styles.sliderLabel}>{label}</Text><Text style={styles.sliderDescription}>{description}</Text></View>{allowDirectInput ? <View style={localStyles.sliderDirectInputWrap}><TextInput accessibilityLabel={`${label} direkt eingeben`} accessibilityState={{ disabled }} editable={!disabled} keyboardType="numeric" inputMode="numeric" value={inputValue} onChangeText={(text) => { setInputValue(text.replace(/[^0-9]/g, '')); setInputError(false); }} onFocus={() => setIsFocused(true)} onBlur={() => { setIsFocused(false); commitInput(); }} onSubmitEditing={commitInput} style={[localStyles.sliderInput, isFocused && localStyles.sliderInputFocused, inputError && localStyles.sliderInputError]} /><Text style={localStyles.sliderInputUnit}>{unit}</Text></View> : <Text style={styles.sliderValue}>{value} <Text style={styles.sliderUnit}>{unit}</Text></Text>}</View>
+    <View style={styles.sliderHeader}><View style={[styles.sliderCopy, localStyles.sliderCopy]}><Text style={styles.sliderLabel}>{label}</Text><Text style={styles.sliderDescription}>{description}</Text></View>{allowDirectInput ? <View style={[localStyles.sliderDirectInputWrap, isInputFocused && localStyles.sliderInputFocused, inputError && localStyles.sliderInputError]}><TextInput accessibilityLabel={`${label} direkt eingeben`} accessibilityState={{ disabled }} editable={!disabled} keyboardType="numeric" inputMode="numeric" value={inputValue} onChangeText={(text) => { setInputValue(text.replace(/[^0-9]/g, '')); setInputError(false); }} onFocus={() => setIsInputFocused(true)} onBlur={() => { setIsInputFocused(false); commitInput(); }} onSubmitEditing={commitInput} style={localStyles.sliderInput} /><Text style={localStyles.sliderInputUnit}>{unit}</Text></View> : <Text style={styles.sliderValue}>{safeValue} <Text style={styles.sliderUnit}>{unit}</Text></Text>}</View>
     {inputError && <Text style={localStyles.sliderError}>Gib einen Wert zwischen {min} und {max} ein.</Text>}
-    <Pressable accessibilityRole="adjustable" accessibilityLabel={`${label} einstellen`} accessibilityState={{ disabled }} accessibilityValue={{ min, max, now: value }} disabled={disabled} onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)} onFocus={() => setIsFocused(true)} onBlur={() => setIsFocused(false)} onPressIn={() => setIsPressed(true)} onPressOut={() => setIsPressed(false)} onPress={(event) => updateFromPosition(event.nativeEvent.locationX)} style={[localStyles.sliderTrack, isFocused && localStyles.sliderTrackFocused, isPressed && localStyles.sliderTrackPressed, disabled && localStyles.sliderTrackDisabled]}>
-      <View style={[styles.sliderFill, { width: `${percentage}%` }, disabled && localStyles.sliderFillDisabled]} />
-      <View {...panResponder.panHandlers} style={[localStyles.sliderThumbHitArea, { left: `${percentage}%` }]}><View style={[styles.sliderThumb, isFocused && localStyles.sliderThumbFocused, isPressed && localStyles.sliderThumbPressed, disabled && localStyles.sliderThumbDisabled]} /></View>
-    </Pressable>
+    <View ref={trackRef} {...nativeAccessibilityProps} onLayout={handleTrackLayout} style={[localStyles.sliderTrack, isPressed && localStyles.sliderTrackPressed, disabled && localStyles.sliderTrackDisabled]}>
+      <View pointerEvents="none" style={[styles.sliderFill, { width: `${percentage}%` }, disabled && localStyles.sliderFillDisabled]} />
+      <View pointerEvents="none" style={[localStyles.sliderThumbHitArea, { left: `${percentage}%` }]}><View style={[styles.sliderThumb, isTrackFocused && localStyles.sliderThumbFocused, isPressed && localStyles.sliderThumbPressed, disabled && localStyles.sliderThumbDisabled]} /></View>
+      {Platform.OS === 'web' ? webRangeInput : <View {...panResponder.panHandlers} style={localStyles.nativeSliderInput} />}
+    </View>
     <View style={styles.sliderScale}><Text style={styles.sliderScaleText}>{min} {unit}</Text><Text style={styles.sliderScaleText}>{max} {unit}</Text></View>
   </View>;
 }
@@ -160,22 +252,22 @@ function SettingsActionRow({ title, description, onPress, destructive = false }:
 
 const localStyles = StyleSheet.create({
   rowPressed: { backgroundColor: colors.blueSoft },
-  sliderTrack: { position: 'relative', height: 48, justifyContent: 'center', borderRadius: 24 },
+  sliderTrack: { position: 'relative', height: 44, justifyContent: 'center', borderRadius: 12 },
   sliderTrackPressed: { backgroundColor: colors.blueSoft },
-  sliderTrackFocused: { borderWidth: 2, borderColor: colors.ink },
   sliderTrackDisabled: { opacity: 0.5 },
   sliderFillDisabled: { backgroundColor: colors.muted },
   sliderThumbHitArea: { position: 'absolute', width: 48, height: 48, marginLeft: -24, alignItems: 'center', justifyContent: 'center' },
-  sliderThumbFocused: { borderColor: colors.ink },
+  sliderThumbFocused: { borderColor: colors.ink, transform: [{ scale: 1.12 }] },
   sliderThumbPressed: { transform: [{ scale: 1.15 }], backgroundColor: colors.ink },
   sliderThumbDisabled: { backgroundColor: colors.muted, boxShadow: 'none' },
+  nativeSliderInput: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   sliderDisabled: { opacity: 0.65 },
   sliderCopy: { minWidth: 0 },
-  sliderDirectInputWrap: { width: 82, flexShrink: 0, position: 'relative' },
-  sliderInput: { minWidth: 78, minHeight: 44, paddingHorizontal: 9, paddingVertical: 7, borderWidth: 1, borderColor: colors.border, borderRadius: 10, color: colors.ink, fontSize: 19, fontWeight: '900', textAlign: 'right', fontVariant: ['tabular-nums'] },
-  sliderInputFocused: { borderWidth: 2, borderColor: colors.ink },
-  sliderInputError: { borderColor: colors.red, backgroundColor: colors.redSoft },
-  sliderInputUnit: { position: 'absolute', right: 8, bottom: 3, color: colors.muted, fontSize: 9, fontWeight: '800' },
+  sliderDirectInputWrap: { flexDirection: 'row', alignItems: 'baseline', width: 88, minHeight: 40, flexShrink: 0, gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 11, backgroundColor: colors.background },
+  sliderInput: { flex: 1, minWidth: 0, minHeight: 28, padding: 0, borderWidth: 0, color: colors.ink, fontSize: 19, fontWeight: '900', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  sliderInputFocused: { borderWidth: 2, borderColor: colors.blue, paddingHorizontal: 8, paddingVertical: 4 },
+  sliderInputError: { borderWidth: 1, borderColor: colors.red, backgroundColor: colors.redSoft },
+  sliderInputUnit: { color: colors.muted, fontSize: 10, fontWeight: '800' },
   sliderError: { color: colors.red, fontSize: 11, lineHeight: 15 },
   segmentedOptionTouch: { minHeight: 44 },
   segmentedOptionPressed: { backgroundColor: colors.blueSoft },

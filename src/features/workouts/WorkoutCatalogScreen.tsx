@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createElement, type ElementType } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { structuredWorkoutDefinitions, type StructuredWorkoutStep } from '@/domain/structured-workouts';
 import { colors } from '@/theme/colors';
 import { styles } from '@/ui/app-styles';
@@ -164,7 +164,7 @@ function getPreviewHeight(power: number, scale: number) {
 
 function getPickerPreviewHeight(power: number) {
   const normalizedPower = Math.min(1.35, Math.max(0.4, power));
-  return 8 + ((normalizedPower - 0.4) / 0.95) * 24;
+  return Math.round(9 + ((normalizedPower - 0.4) / 0.95) * 34);
 }
 
 function RampTrapezoid({ startHeight, endHeight, barHeight, fill, stroke, fallbackHeights }: { startHeight: number; endHeight: number; barHeight: number; fill: string; stroke: string; fallbackHeights: number[] }) {
@@ -492,8 +492,7 @@ function WorkoutPicker({ onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, re
     <View style={workoutPickerStyles.headingRow}><View style={workoutPickerStyles.headingCopy}><Text style={workoutPickerStyles.heading}>Passendes Workout finden</Text><Text style={workoutPickerStyles.headingHint}>{readinessText} · {minDuration}–{maxDuration} min</Text></View></View>
     <View style={workoutPickerStyles.adjustRow}>
       <PickerAdjuster label="Tagesform" value={`${readiness}/10`} onDecrease={() => setReadiness((value) => Math.max(1, value - 1))} onIncrease={() => setReadiness((value) => Math.min(10, value + 1))} decreaseDisabled={readiness === 1} increaseDisabled={readiness === 10} />
-      <PickerAdjuster label="Dauer min" value={`${minDuration} min`} onDecrease={() => setMinDuration((value) => Math.max(15, value - 5))} onIncrease={() => setMinDuration((value) => Math.min(maxDuration, value + 5))} decreaseDisabled={minDuration === 15} increaseDisabled={minDuration === maxDuration} />
-      <PickerAdjuster label="Dauer max" value={`${maxDuration} min`} onDecrease={() => setMaxDuration((value) => Math.max(minDuration, value - 5))} onIncrease={() => setMaxDuration((value) => Math.min(180, value + 5))} decreaseDisabled={maxDuration === minDuration} increaseDisabled={maxDuration === 180} />
+      <DurationRangeAdjuster minDuration={minDuration} maxDuration={maxDuration} onMinChange={(value) => setMinDuration(Math.min(maxDuration, value))} onMaxChange={(value) => setMaxDuration(Math.max(minDuration, value))} />
     </View>
     <MotionPressable accessibilityRole="button" accessibilityLabel="Passende Workouts vorschlagen" onPress={suggest} style={workoutPickerStyles.submitButton}><Text style={workoutPickerStyles.submitText}>Workouts vorschlagen</Text><Text style={workoutPickerStyles.submitArrow}>→</Text></MotionPressable>
     <View style={workoutPickerStyles.resultsHeading}><Text style={workoutPickerStyles.resultsTitle}>Vorschläge</Text><Text accessibilityLiveRegion="polite" style={workoutPickerStyles.resultsCount}>{results.length ? `${results.length} passend` : 'Noch nicht gesucht'}</Text></View>
@@ -501,8 +500,73 @@ function WorkoutPicker({ onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, re
   </View>;
 }
 
-function PickerAdjuster({ label, value, onDecrease, onIncrease, decreaseDisabled = false, increaseDisabled = false }: { label: string; value: string; onDecrease: () => void; onIncrease: () => void; decreaseDisabled?: boolean; increaseDisabled?: boolean }) {
-  return <View style={workoutPickerStyles.adjuster}><Text style={workoutPickerStyles.controlLabel}>{label}</Text><View style={workoutPickerStyles.adjusterControls}><Pressable accessibilityRole="button" accessibilityLabel={`${label} verringern`} accessibilityState={{ disabled: decreaseDisabled }} disabled={decreaseDisabled} onPress={onDecrease} style={[workoutPickerStyles.adjustButton, decreaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>−</Text></Pressable><Text style={workoutPickerStyles.adjustValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`${label} erhöhen`} accessibilityState={{ disabled: increaseDisabled }} disabled={increaseDisabled} onPress={onIncrease} style={[workoutPickerStyles.adjustButton, increaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>+</Text></Pressable></View></View>;
+function PickerAdjuster({ label, value, onDecrease, onIncrease, decreaseDisabled = false, increaseDisabled = false, compact = false }: { label: string; value: string; onDecrease: () => void; onIncrease: () => void; decreaseDisabled?: boolean; increaseDisabled?: boolean; compact?: boolean }) {
+  return <View style={[workoutPickerStyles.adjuster, compact && workoutPickerStyles.adjusterCompact]}><Text style={workoutPickerStyles.controlLabel}>{label}</Text><View style={workoutPickerStyles.adjusterControls}><Pressable accessibilityRole="button" accessibilityLabel={`${label} verringern`} accessibilityState={{ disabled: decreaseDisabled }} disabled={decreaseDisabled} onPress={onDecrease} style={[workoutPickerStyles.adjustButton, decreaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>−</Text></Pressable><Text style={workoutPickerStyles.adjustValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`${label} erhöhen`} accessibilityState={{ disabled: increaseDisabled }} disabled={increaseDisabled} onPress={onIncrease} style={[workoutPickerStyles.adjustButton, increaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>+</Text></Pressable></View></View>;
+}
+
+function DurationRangeAdjuster({ minDuration, maxDuration, onMinChange, onMaxChange }: { minDuration: number; maxDuration: number; onMinChange: (value: number) => void; onMaxChange: (value: number) => void }) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [trackPageX, setTrackPageX] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const activeThumb = useRef<'min' | 'max'>('min');
+  const trackRef = useRef<View>(null);
+  const minPosition = ((minDuration - 15) / 165) * 100;
+  const maxPosition = ((maxDuration - 15) / 165) * 100;
+
+  const durationFromPosition = useCallback((locationX: number) => {
+    const ratio = Math.max(0, Math.min(1, locationX / Math.max(1, trackWidth)));
+    return 15 + Math.round((ratio * 165) / 5) * 5;
+  }, [trackWidth]);
+  const updateFromPosition = useCallback((locationX: number, thumb: 'min' | 'max') => {
+    if (trackWidth <= 0 || !Number.isFinite(locationX)) return;
+    const nextDuration = durationFromPosition(locationX);
+    if (thumb === 'min') onMinChange(Math.min(maxDuration, nextDuration));
+    else onMaxChange(Math.max(minDuration, nextDuration));
+  }, [durationFromPosition, maxDuration, minDuration, onMaxChange, onMinChange, trackWidth]);
+  const getResponderPosition = useCallback((event: GestureResponderEvent) => {
+    const locationX = Number(event.nativeEvent.locationX);
+    if (Number.isFinite(locationX)) return locationX;
+    const pageX = Number(event.nativeEvent.pageX);
+    if (Number.isFinite(pageX) && trackPageX !== null) return pageX - trackPageX;
+    return null;
+  }, [trackPageX]);
+  const measureTrack = useCallback(() => {
+    trackRef.current?.measureInWindow((x) => setTrackPageX(x));
+  }, []);
+  const handleTrackLayout = useCallback((event: LayoutChangeEvent) => {
+    setTrackWidth(event.nativeEvent.layout.width);
+    if (Platform.OS !== 'web') measureTrack();
+  }, [measureTrack]);
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => trackWidth > 0,
+    onMoveShouldSetPanResponder: () => trackWidth > 0,
+    onPanResponderGrant: (event) => {
+      const locationX = getResponderPosition(event);
+      if (locationX === null) return;
+      const minX = (minDuration - 15) / 165 * trackWidth;
+      const maxX = (maxDuration - 15) / 165 * trackWidth;
+      activeThumb.current = Math.abs(locationX - minX) <= Math.abs(locationX - maxX) ? 'min' : 'max';
+      setIsDragging(true);
+      updateFromPosition(locationX, activeThumb.current);
+    },
+    onPanResponderMove: (event) => {
+      const locationX = getResponderPosition(event);
+      if (locationX !== null) updateFromPosition(locationX, activeThumb.current);
+    },
+    onPanResponderRelease: () => setIsDragging(false),
+    onPanResponderTerminate: () => setIsDragging(false),
+    onPanResponderTerminationRequest: () => false,
+  }), [getResponderPosition, maxDuration, minDuration, trackWidth, updateFromPosition]);
+
+  return <View style={workoutPickerStyles.durationRange}>
+    <View style={workoutPickerStyles.durationRangeHeader}><Text style={workoutPickerStyles.controlLabel}>Dauer</Text><Text style={workoutPickerStyles.durationRangeValue}>{minDuration}–{maxDuration} min</Text></View>
+    <View ref={trackRef} {...panResponder.panHandlers} onLayout={handleTrackLayout} style={[workoutPickerStyles.durationTrackWrap, isDragging && workoutPickerStyles.durationTrackPressed, Platform.OS === 'web' && ({ cursor: isDragging ? 'grabbing' : 'ew-resize' } as unknown as ViewStyle)]}><View pointerEvents="none" style={workoutPickerStyles.durationTrack} /><View pointerEvents="none" style={[workoutPickerStyles.durationTrackSelected, { left: `${minPosition}%`, right: `${100 - maxPosition}%` }]} /><View pointerEvents="none" style={[workoutPickerStyles.durationThumb, { left: `${minPosition}%` }]} /><View pointerEvents="none" style={[workoutPickerStyles.durationThumb, { left: `${maxPosition}%` }]} /></View>
+    <View style={workoutPickerStyles.durationBounds}>
+      <PickerAdjuster compact label="Min" value={`${minDuration}`} onDecrease={() => onMinChange(Math.max(15, minDuration - 5))} onIncrease={() => onMinChange(Math.min(maxDuration, minDuration + 5))} decreaseDisabled={minDuration === 15} increaseDisabled={minDuration === maxDuration} />
+      <Text style={workoutPickerStyles.durationSeparator}>bis</Text>
+      <PickerAdjuster compact label="Max" value={`${maxDuration}`} onDecrease={() => onMaxChange(Math.max(minDuration, maxDuration - 5))} onIncrease={() => onMaxChange(Math.min(180, maxDuration + 5))} decreaseDisabled={maxDuration === minDuration} increaseDisabled={maxDuration === 180} />
+    </View>
+  </View>;
 }
 
 function WorkoutPickerInterval({ step }: { step: WorkoutPreviewStep }) {
@@ -519,9 +583,9 @@ function WorkoutPickerInterval({ step }: { step: WorkoutPreviewStep }) {
 
 function WorkoutPickerResult({ workout, onPress, isFavorite, onToggleFavorite, isRecentlyUsed }: { workout: WorkoutPickerResult; onPress: () => void; isFavorite: boolean; onToggleFavorite: () => void; isRecentlyUsed: boolean }) {
   return <View style={workoutPickerStyles.resultRow}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.matchScore} Prozent passend, ${workout.duration}`} onPress={onPress} style={workoutPickerStyles.resultMain}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.matchScore} Prozent passend, ${workout.duration}, ${workoutDifficulty(workout)}`} onPress={onPress} style={workoutPickerStyles.resultMain}>
       <View style={[styles.catalogDot, workout.color === 'blue' ? styles.graphBlue : workout.color === 'green' ? styles.graphGreen : styles.graphRed]} />
-      <View style={workoutPickerStyles.resultCopy}><View style={workoutPickerStyles.resultTitleRow}><Text style={styles.catalogTitle}>{workout.title}</Text><Text style={workoutPickerStyles.matchScore}>{workout.matchScore}%</Text></View><Text style={styles.catalogMeta}>{workout.duration} · TSS {workout.tss} · {workoutDifficulty(workout)}{isRecentlyUsed ? ' · Zuletzt' : ''}</Text><View accessibilityRole="image" accessibilityLabel="Workoutprofil mit unterschiedlichen Intervallhöhen" style={workoutPickerStyles.resultBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <WorkoutPickerInterval key={`${workout.id}-${index}`} step={step} />)}</View></View>
+      <View style={workoutPickerStyles.resultCopy}><View style={workoutPickerStyles.resultTitleRow}><Text style={styles.catalogTitle}>{workout.title}</Text><Text style={workoutPickerStyles.matchScore}>{workout.matchScore}%</Text></View><View style={styles.catalogRatingRow}><Text style={styles.catalogMeta}>{workout.duration} · TSS {workout.tss}</Text><WorkoutDifficultyStars intensity={workout.intensity} />{isRecentlyUsed ? <Text style={styles.catalogMeta}>· Zuletzt</Text> : null}</View><View accessibilityRole="image" accessibilityLabel="Workoutprofil mit unterschiedlichen Intervallhöhen" style={workoutPickerStyles.resultBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <WorkoutPickerInterval key={`${workout.id}-${index}`} step={step} />)}</View></View>
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `${workout.title} aus Favoriten entfernen` : `${workout.title} favorisieren`} accessibilityState={{ selected: isFavorite }} onPress={onToggleFavorite} style={styles.catalogFavoriteButton}><Text style={[styles.catalogFavoriteText, isFavorite && styles.catalogFavoriteTextSelected]}>{isFavorite ? '★' : '☆'}</Text></Pressable>
   </View>;
@@ -723,12 +787,23 @@ const workoutPickerStyles = StyleSheet.create({
   headingHint: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   adjustRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   adjuster: { flexGrow: 1, flexShrink: 1, flexBasis: 132, minWidth: 132, gap: 6, padding: 10, borderRadius: 13, backgroundColor: colors.card },
+  adjusterCompact: { flexBasis: 0, minWidth: 0, padding: 0, backgroundColor: 'transparent' },
   controlLabel: { color: colors.ink, fontSize: 12, fontWeight: '900' },
   adjusterControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   adjustButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.background },
   adjustButtonDisabled: { opacity: 0.45 },
   adjustButtonText: { color: colors.ink, fontSize: 21, lineHeight: 24, fontWeight: '700' },
   adjustValue: { flex: 1, color: colors.blue, fontSize: 15, fontWeight: '900', textAlign: 'center', fontVariant: ['tabular-nums'] },
+  durationRange: { flexGrow: 2, flexShrink: 1, flexBasis: 260, minWidth: 220, gap: 6, padding: 10, borderRadius: 13, backgroundColor: colors.card },
+  durationRangeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  durationRangeValue: { color: colors.blue, fontSize: 15, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  durationTrackWrap: { height: 44, justifyContent: 'center', position: 'relative', marginHorizontal: 6 },
+  durationTrackPressed: { opacity: 0.82 },
+  durationTrack: { height: 6, borderRadius: 3, backgroundColor: colors.border },
+  durationTrackSelected: { position: 'absolute', top: 19, height: 6, borderRadius: 3, backgroundColor: colors.blue },
+  durationThumb: { position: 'absolute', top: 13, width: 18, height: 18, marginLeft: -9, borderWidth: 3, borderColor: colors.card, borderRadius: 9, backgroundColor: colors.blue },
+  durationBounds: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  durationSeparator: { color: colors.muted, fontSize: 11, fontWeight: '900' },
   submitButton: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, borderRadius: 15, backgroundColor: colors.accent },
   submitText: { color: colors.ink, fontSize: 14, fontWeight: '900' },
   submitArrow: { color: colors.ink, fontSize: 22, lineHeight: 24, fontWeight: '800' },
@@ -741,8 +816,8 @@ const workoutPickerStyles = StyleSheet.create({
   resultCopy: { flex: 1, minWidth: 0, gap: 4 },
   resultTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   matchScore: { color: colors.accentDark, fontSize: 10, fontWeight: '900' },
-  resultBars: { height: 32, flexDirection: 'row', alignItems: 'flex-end', gap: 2, marginTop: 2 },
-  resultBar: { minWidth: 3, maxHeight: 32, borderWidth: 1, borderRadius: 2 },
+  resultBars: { height: 44, flexDirection: 'row', alignItems: 'flex-end', gap: 2, marginTop: 2 },
+  resultBar: { minWidth: 3, maxHeight: 43, borderWidth: 1, borderRadius: 2 },
   resultRampBar: { flexDirection: 'row', alignItems: 'flex-end', overflow: 'hidden', backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
   emptyState: { gap: 3, padding: 12, borderRadius: 12, backgroundColor: colors.card },
   emptyTitle: { color: colors.ink, fontSize: 12, fontWeight: '900' },
