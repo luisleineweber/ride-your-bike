@@ -3,7 +3,7 @@ import { AppState, type AppStateStatus, Pressable, ScrollView, StyleSheet, Text,
 
 import type { TrainerMetrics } from '@/domain/trainer';
 import type { RideSample } from '@/domain/history';
-import type { WorkoutSegment } from '@/features/workouts/WorkoutCatalogScreen';
+import { getActiveSegmentTargetWatts, getWorkoutSegmentTargetLabel, type WorkoutSegment } from '@/features/workouts/WorkoutCatalogScreen';
 import { colors } from '@/theme/colors';
 import { MotionPressable } from '@/ui/MotionPressable';
 
@@ -57,6 +57,8 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
   }
   const activeSegment = segments[activeSegmentIndex];
   const activeRemaining = safeElapsed >= totalSeconds ? 0 : activeSegment ? Math.max(0, activeSegment.seconds - remainder) : 0;
+  const activeElapsed = activeSegment ? (safeElapsed >= totalSeconds ? activeSegment.seconds : remainder) : 0;
+  const activeTargetWatts = activeSegment ? getActiveSegmentTargetWatts(activeSegment, activeElapsed) : 0;
   const nextSegment = segments[activeSegmentIndex + 1];
   elapsedRef.current = safeElapsed;
   const progress = totalSeconds > 0 ? safeElapsed / totalSeconds : 0;
@@ -107,14 +109,14 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
     if (!activeSegment || isPaused || safeElapsed >= totalSeconds || !trainerControlSupported) return;
     let cancelled = false;
     setControlError(undefined);
-    Promise.resolve(onSetTargetPower(activeSegment.targetWatts)).catch(() => {
+    Promise.resolve(onSetTargetPower(activeTargetWatts)).catch(() => {
       if (!cancelled) {
         setControlError('Das Zielwatt konnte nicht an den Trainer gesendet werden.');
         setStatus('control-error');
       }
     });
     return () => { cancelled = true; };
-  }, [activeSegment?.id, isPaused, onSetTargetPower, safeElapsed, totalSeconds, trainerControlSupported]);
+  }, [activeSegment?.id, activeTargetWatts, isPaused, onSetTargetPower, safeElapsed, totalSeconds, trainerControlSupported]);
 
   const togglePause = () => {
     if (isPaused) {
@@ -163,7 +165,7 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
         <View style={rideStyles.hero}>
           <Text style={rideStyles.segmentLabel}>{status === 'completed' ? 'Workout abgeschlossen' : activeSegment ? `${activeSegment.type} · Intervall ${activeSegmentIndex + 1}/${segments.length}` : 'Fahrt beendet'}</Text>
           <Text accessibilityLabel={`Aktuelle Leistung ${Math.round(metrics.power)} Watt`} style={rideStyles.power}>{Math.round(metrics.power)}<Text style={rideStyles.powerUnit}> W</Text></Text>
-          <Text style={rideStyles.target}>{status === 'completed' ? 'Alle Intervalle abgeschlossen' : `Ziel ${activeSegment?.targetWatts ?? 0} W`}</Text>
+          <Text style={rideStyles.target}>{status === 'completed' ? 'Alle Intervalle abgeschlossen' : `Ziel ${activeTargetWatts} W`}</Text>
           <View style={rideStyles.timerRow}><Text style={rideStyles.timerLabel}>Noch</Text><Text style={rideStyles.timer}>{formatTime(activeRemaining)}</Text></View>
           <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }} style={rideStyles.progressTrack}><View style={[rideStyles.progressFill, { width: `${Math.round(progress * 100)}%` }]} /></View>
           <Text style={rideStyles.progressLabel}>{formatTime(safeElapsed)} von {formatTime(totalSeconds)} · {Math.round(progress * 100)} %</Text>
@@ -176,7 +178,7 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
             return <View key={segment.id} style={[rideStyles.timelineSegment, { flex: Math.max(1, segment.seconds) }, isPast && rideStyles.timelinePast, isCurrent && rideStyles.timelineCurrent]} />;
           })}
         </View>
-        <View style={rideStyles.timelineCopy}><Text style={rideStyles.timelineLabel}>{status === 'completed' ? 'Fertig' : activeSegment ? activeSegment.type : 'Fahrt'}</Text><Text style={rideStyles.nextText}>{status === 'completed' ? 'Fahrt speichern' : nextSegment ? `Als Nächstes: ${nextSegment.type} · ${nextSegment.targetWatts} W` : 'Letztes Intervall'}</Text></View>
+        <View style={rideStyles.timelineCopy}><Text style={rideStyles.timelineLabel}>{status === 'completed' ? 'Fertig' : activeSegment ? activeSegment.type : 'Fahrt'}</Text><Text style={rideStyles.nextText}>{status === 'completed' ? 'Fahrt speichern' : nextSegment ? `Als Nächstes: ${nextSegment.type} · ${getWorkoutSegmentTargetLabel(nextSegment)}` : 'Letztes Intervall'}</Text></View>
 
         <View style={rideStyles.metricsCard}>
           <LiveMetric label="Herzfrequenz" value={metrics.heartRate === undefined || !heartRateConnected ? '—' : `${Math.round(metrics.heartRate)} bpm`} tone="heart" />

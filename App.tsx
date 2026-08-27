@@ -271,7 +271,7 @@ export default function App() {
       setActiveRide({
         kind: 'free',
         title: 'Freie Fahrt',
-        segments: [{ id: 'free-ride', type: 'Steady', seconds: 60 * 60, targetWatts: watts }],
+        segments: [{ id: 'free-ride', type: 'Steady', seconds: 60 * 60, targetWatts: watts, startWatts: watts, endWatts: watts }],
         startedAt: new Date().toISOString(),
       });
       setActiveTab('player');
@@ -317,8 +317,9 @@ export default function App() {
     try {
       const workout = getCatalogWorkout(workoutId);
       if (!workout) throw new Error('Workout nicht gefunden.');
-      await setTrainerTargetPower(targetWatts);
-      setActiveRide({ kind: 'workout', title: workout.title, segments: createWorkoutSegments(workout, userSettings.ftp), startedAt: new Date().toISOString() });
+      const segments = createWorkoutSegments(workout, userSettings.ftp);
+      await setTrainerTargetPower(segments[0]?.startWatts ?? targetWatts);
+      setActiveRide({ kind: 'workout', title: workout.title, segments, startedAt: new Date().toISOString() });
       setActiveTab('player');
       setWorkoutStartState('ready');
     } catch {
@@ -335,7 +336,7 @@ export default function App() {
       const route = getRouteTemplate(routeId);
       if (!route) throw new Error('Route nicht gefunden.');
       const segments = createRouteSegments(route, userSettings.ftp);
-      await setTrainerTargetPower(segments[0]?.targetWatts ?? Math.round((userSettings.ftp * 0.7) / 5) * 5);
+      await setTrainerTargetPower(segments[0]?.startWatts ?? Math.round((userSettings.ftp * 0.7) / 5) * 5);
       setActiveRide({
         kind: 'route',
         title: route.name,

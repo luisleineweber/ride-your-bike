@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { structuredWorkoutDefinitions, type StructuredWorkoutStep } from '@/domain/structured-workouts';
 import { colors } from '@/theme/colors';
 import { styles } from '@/ui/app-styles';
@@ -9,7 +9,6 @@ import { domestiqueWorkouts } from './domestique-workouts';
 
 const intervalPreviewFill = { blue: 'rgba(39, 124, 212, 0.28)', green: 'rgba(43, 181, 91, 0.27)', teal: 'rgba(76, 190, 181, 0.26)', yellow: 'rgba(255, 181, 24, 0.27)', orange: 'rgba(255, 116, 32, 0.25)', red: 'rgba(246, 67, 54, 0.24)', recovery: 'rgba(163, 169, 176, 0.18)' };
 const intervalPreviewStroke = { blue: '#277cd4', green: '#2bb55b', teal: '#4cbeb5', yellow: '#ffb518', orange: '#ff7420', red: '#f64336', recovery: '#a3a9b0' };
-const intervalPreviewHeights = { blue: 38, green: 52, teal: 43, yellow: 63, orange: 72, red: 79, recovery: 31 };
 export type WorkoutCollection = 'structured' | 'heartRate';
 export type WorkoutCategory = 'Recovery' | 'Endurance' | 'Zone 2' | 'Tempo' | 'Threshold' | 'Sweet Spot' | 'VO2max' | 'Aerobic' | 'Anaerobic' | 'Neuromuscular' | 'FTP Test' | 'Over-Under' | 'Pyramid' | 'Intervalle' | 'Quick Workouts' | 'Standard Workouts' | 'Long Rides';
 
@@ -37,6 +36,8 @@ export type WorkoutSegment = {
   type: 'Warm-up' | 'Steady' | 'Ramp-up' | 'Ramp-down' | 'Sprint' | 'Recovery' | 'Cool-down';
   seconds: number;
   targetWatts: number;
+  startWatts: number;
+  endWatts: number;
 };
 
 const segmentLabels: Record<WorkoutSegment['type'], string> = {
@@ -105,9 +106,29 @@ function getSegmentTargetWatts(zone: CatalogWorkout['preview'][number], workout:
   return Math.round((percent / 100) * ftp);
 }
 
+export function formatWorkoutDuration(seconds: number) {
+  const safeSeconds = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  const remainingSeconds = safeSeconds % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
+}
+
+export function getWorkoutSegmentTargetLabel(segment: WorkoutSegment) {
+  return segment.startWatts === segment.endWatts
+    ? `${segment.targetWatts} W`
+    : `${segment.startWatts} → ${segment.endWatts} W`;
+}
+
+export function getActiveSegmentTargetWatts(segment: WorkoutSegment, elapsedSeconds: number) {
+  if (segment.startWatts === segment.endWatts) return segment.targetWatts;
+  const progress = Math.min(1, Math.max(0, elapsedSeconds / Math.max(1, segment.seconds)));
+  return Math.round(segment.startWatts + (segment.endWatts - segment.startWatts) * progress);
+}
+
 function getWorkoutSegmentType(step: StructuredWorkoutStep): WorkoutSegment['type'] {
   const averagePower = (step.powerLow + step.powerHigh) / 2;
-  if (step.kind === 'Sprint') return 'Sprint';
+  if (step.kind === 'Sprint' || (step.kind === 'Steady' && step.seconds <= 60 && step.powerHigh >= 1.2)) return 'Sprint';
   if (step.kind === 'Warm-up') return step.powerHigh > step.powerLow ? 'Ramp-up' : 'Warm-up';
   if (step.kind === 'Cool-down') return step.powerHigh < step.powerLow ? 'Ramp-down' : 'Cool-down';
   if (step.kind === 'Ramp') return step.powerHigh >= step.powerLow ? 'Ramp-up' : 'Ramp-down';
@@ -119,13 +140,50 @@ function getWorkoutSegmentType(step: StructuredWorkoutStep): WorkoutSegment['typ
 type WorkoutPreviewStep = {
   zone: CatalogWorkout['preview'][number];
   seconds: number;
+  startPower: number;
+  endPower: number;
 };
+
+const previewZonePower: Record<CatalogWorkout['preview'][number], number> = {
+  blue: 0.5,
+  green: 0.68,
+  teal: 0.78,
+  yellow: 0.9,
+  orange: 1.08,
+  red: 1.25,
+  recovery: 0.55,
+};
+
+function getPreviewHeight(power: number, scale: number) {
+  const height = Math.max(26, Math.min(79, 17 + power * 46));
+  return height * scale;
+}
+
+function getPickerPreviewHeight(power: number) {
+  const normalizedPower = Math.min(1.35, Math.max(0.4, power));
+  return 8 + ((normalizedPower - 0.4) / 0.95) * 24;
+}
+
+function WorkoutPreviewBar({ step, scale = 1, style, minWidth, onHoverIn, onHoverOut, onPress, accessibilityLabel }: { step: WorkoutPreviewStep; scale?: number; style: StyleProp<ViewStyle>; minWidth: number; onHoverIn?: () => void; onHoverOut?: () => void; onPress?: () => void; accessibilityLabel?: string }) {
+  const isRamp = Math.abs(step.startPower - step.endPower) > 0.005;
+  const barHeight = Math.max(getPreviewHeight(step.startPower, scale), getPreviewHeight(step.endPower, scale));
+  const rampPieceCount = Math.min(96, Math.max(12, Math.ceil(step.seconds / 5)));
+  const rampPieces = Array.from({ length: rampPieceCount }, (_, index) => {
+    const progress = rampPieceCount === 1 ? 0 : index / (rampPieceCount - 1);
+    const power = step.startPower + (step.endPower - step.startPower) * progress;
+    return { height: getPreviewHeight(power, scale), key: `${step.zone}-${index}` };
+  });
+
+  return <Pressable accessibilityRole={onHoverIn || onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} onHoverIn={onHoverIn} onHoverOut={onHoverOut} onPress={onPress} style={[style, { flex: step.seconds, minWidth, height: barHeight, backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && styles.workoutRampBar]}>{isRamp ? <View pointerEvents="none" style={styles.workoutRampPieces}>{rampPieces.map((piece) => <View key={piece.key} style={[styles.workoutRampPiece, { height: piece.height, backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View> : null}</Pressable>;
+}
 
 function getWorkoutPreviewSteps(workout: CatalogWorkout): WorkoutPreviewStep[] {
   if (workout.sourceSteps) {
     return workout.sourceSteps.map((step) => ({
       zone: getSourcePreviewZone(step),
       seconds: step.seconds,
+      startPower: step.powerLow,
+      endPower: step.powerHigh,
     }));
   }
 
@@ -140,6 +198,8 @@ function getWorkoutPreviewSteps(workout: CatalogWorkout): WorkoutPreviewStep[] {
   return workout.preview.map((zone, index) => ({
     zone,
     seconds: Math.max(15, Math.round((totalSeconds * weights[index] / weightTotal) / 15) * 15),
+    startPower: previewZonePower[zone],
+    endPower: previewZonePower[zone],
   }));
 }
 
@@ -153,6 +213,8 @@ export function createWorkoutSegments(workout: CatalogWorkout, ftp: number): Wor
         type: getWorkoutSegmentType(step),
         seconds: step.seconds,
         targetWatts: Math.round(averagePower * ftp),
+        startWatts: Math.round(step.powerLow * ftp),
+        endWatts: Math.round(step.powerHigh * ftp),
       };
     });
   }
@@ -173,11 +235,14 @@ export function createWorkoutSegments(workout: CatalogWorkout, ftp: number): Wor
             ? 'Steady'
             : 'Steady';
 
+    const targetWatts = getSegmentTargetWatts(zone, workout, ftp);
     return {
       id: `${workout.id}-segment-${index}`,
       type,
       seconds: baseSeconds + (index < extraSegments ? 15 : 0),
-      targetWatts: getSegmentTargetWatts(zone, workout, ftp),
+      targetWatts,
+      startWatts: targetWatts,
+      endWatts: targetWatts,
     };
   });
 }
@@ -328,7 +393,19 @@ const categoryLabels: Record<WorkoutCategory, string> = {
 };
 
 function workoutDifficulty(workout: CatalogWorkout) {
-  return workout.intensity <= 1 ? 'Leicht' : workout.intensity === 2 ? 'Mittel' : workout.intensity === 3 ? 'Anspruchsvoll' : 'Schwer';
+  const rating = Math.min(5, Math.max(0, Math.round(workout.intensity * 2) / 2));
+  return `Schwierigkeit ${rating.toLocaleString('de-DE')} von 5`;
+}
+
+function WorkoutDifficultyStars({ intensity }: { intensity: number }) {
+  const rating = Math.min(5, Math.max(0, Math.round(intensity * 2) / 2));
+
+  return <View style={styles.intervalRatingStars} accessibilityRole="image" accessibilityLabel={`Schwierigkeit ${rating.toLocaleString('de-DE')} von 5`}>
+    {Array.from({ length: 5 }, (_, index) => {
+      const fill = Math.max(0, Math.min(1, rating - index));
+      return <View key={index} style={styles.intervalRatingStar}><Text style={styles.intervalRatingStarEmpty}>☆</Text>{fill > 0 ? <View style={[styles.intervalRatingStarFill, { width: `${fill * 100}%` }]}><Text style={styles.intervalRatingStarFillText}>★</Text></View> : null}</View>;
+    })}
+  </View>;
 }
 
 function matchesWorkout(workout: CatalogWorkout, query: string) {
@@ -347,10 +424,93 @@ function sortWorkouts(workouts: CatalogWorkout[], sort: CatalogSort, recentWorko
   });
 }
 
+type WorkoutPickerResult = CatalogWorkout & { matchScore: number };
+
+function getWorkoutDurationMinutes(workout: CatalogWorkout) {
+  return Number.parseInt(workout.duration, 10) || 0;
+}
+
+function workoutReadinessLabel(readiness: number) {
+  if (readiness <= 3) return 'Locker';
+  if (readiness <= 6) return 'Kontrolliert';
+  if (readiness <= 8) return 'Fordernd';
+  return 'Intensiv';
+}
+
+function suggestCatalogWorkouts(workouts: CatalogWorkout[], readiness: number, minDuration: number, maxDuration: number, count = 3): WorkoutPickerResult[] {
+  const targetIntensity = readiness <= 3 ? 1.2 : readiness <= 6 ? 2.7 : readiness <= 8 ? 3.8 : 4.7;
+  const matchingDurationWorkouts = workouts.filter((workout) => {
+    const duration = getWorkoutDurationMinutes(workout);
+    return duration >= minDuration && duration <= maxDuration;
+  });
+  const candidates = matchingDurationWorkouts.length > 0 ? matchingDurationWorkouts : workouts;
+
+  return candidates
+    .map((workout) => {
+      const workoutDuration = getWorkoutDurationMinutes(workout);
+      const durationFit = workoutDuration >= minDuration && workoutDuration <= maxDuration
+        ? 100
+        : Math.max(0, 100 - Math.min(Math.abs(workoutDuration - (workoutDuration < minDuration ? minDuration : maxDuration)) * 4, 100));
+      const intensityFit = Math.max(0, 100 - Math.abs(workout.intensity - targetIntensity) * 24);
+      return { ...workout, matchScore: Math.round(durationFit * 0.52 + intensityFit * 0.48) };
+    })
+    .sort((left, right) => right.matchScore - left.matchScore || getWorkoutDurationMinutes(left) - getWorkoutDurationMinutes(right))
+    .slice(0, count);
+}
+
+function WorkoutPicker({ onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, recentWorkoutIds }: { onOpenWorkout: (workoutId: string) => void; favoriteWorkoutIds: string[]; onToggleFavorite: (workoutId: string) => void; recentWorkoutIds: string[] }) {
+  const [readiness, setReadiness] = useState(7);
+  const [minDuration, setMinDuration] = useState(30);
+  const [maxDuration, setMaxDuration] = useState(90);
+  const [results, setResults] = useState<WorkoutPickerResult[]>([]);
+  const readinessText = workoutReadinessLabel(readiness);
+
+  const suggest = () => {
+    setResults(suggestCatalogWorkouts(structuredWorkouts, readiness, minDuration, maxDuration));
+  };
+
+  return <View style={workoutPickerStyles.panel}>
+    <View style={workoutPickerStyles.headingRow}><View style={workoutPickerStyles.headingCopy}><Text style={workoutPickerStyles.heading}>Passendes Workout finden</Text><Text style={workoutPickerStyles.headingHint}>{readinessText} · {minDuration}–{maxDuration} min</Text></View></View>
+    <View style={workoutPickerStyles.adjustRow}>
+      <PickerAdjuster label="Tagesform" value={`${readiness}/10`} onDecrease={() => setReadiness((value) => Math.max(1, value - 1))} onIncrease={() => setReadiness((value) => Math.min(10, value + 1))} decreaseDisabled={readiness === 1} increaseDisabled={readiness === 10} />
+      <PickerAdjuster label="Dauer min" value={`${minDuration} min`} onDecrease={() => setMinDuration((value) => Math.max(15, value - 5))} onIncrease={() => setMinDuration((value) => Math.min(maxDuration, value + 5))} decreaseDisabled={minDuration === 15} increaseDisabled={minDuration === maxDuration} />
+      <PickerAdjuster label="Dauer max" value={`${maxDuration} min`} onDecrease={() => setMaxDuration((value) => Math.max(minDuration, value - 5))} onIncrease={() => setMaxDuration((value) => Math.min(180, value + 5))} decreaseDisabled={maxDuration === minDuration} increaseDisabled={maxDuration === 180} />
+    </View>
+    <MotionPressable accessibilityRole="button" accessibilityLabel="Passende Workouts vorschlagen" onPress={suggest} style={workoutPickerStyles.submitButton}><Text style={workoutPickerStyles.submitText}>Workouts vorschlagen</Text><Text style={workoutPickerStyles.submitArrow}>→</Text></MotionPressable>
+    <View style={workoutPickerStyles.resultsHeading}><Text style={workoutPickerStyles.resultsTitle}>Vorschläge</Text><Text accessibilityLiveRegion="polite" style={workoutPickerStyles.resultsCount}>{results.length ? `${results.length} passend` : 'Noch nicht gesucht'}</Text></View>
+    {results.length ? <View style={workoutPickerStyles.resultsList}>{results.map((workout) => <WorkoutPickerResult key={workout.id} workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />)}</View> : <View style={workoutPickerStyles.emptyState}><Text style={workoutPickerStyles.emptyTitle}>Tagesform und Dauerbereich wählen</Text><Text style={workoutPickerStyles.emptyText}>Die Vorschläge richten sich nach deiner Tagesform.</Text></View>}
+  </View>;
+}
+
+function PickerAdjuster({ label, value, onDecrease, onIncrease, decreaseDisabled = false, increaseDisabled = false }: { label: string; value: string; onDecrease: () => void; onIncrease: () => void; decreaseDisabled?: boolean; increaseDisabled?: boolean }) {
+  return <View style={workoutPickerStyles.adjuster}><Text style={workoutPickerStyles.controlLabel}>{label}</Text><View style={workoutPickerStyles.adjusterControls}><Pressable accessibilityRole="button" accessibilityLabel={`${label} verringern`} accessibilityState={{ disabled: decreaseDisabled }} disabled={decreaseDisabled} onPress={onDecrease} style={[workoutPickerStyles.adjustButton, decreaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>−</Text></Pressable><Text style={workoutPickerStyles.adjustValue}>{value}</Text><Pressable accessibilityRole="button" accessibilityLabel={`${label} erhöhen`} accessibilityState={{ disabled: increaseDisabled }} disabled={increaseDisabled} onPress={onIncrease} style={[workoutPickerStyles.adjustButton, increaseDisabled && workoutPickerStyles.adjustButtonDisabled]}><Text style={workoutPickerStyles.adjustButtonText}>+</Text></Pressable></View></View>;
+}
+
+function WorkoutPickerInterval({ step }: { step: WorkoutPreviewStep }) {
+  const isRamp = Math.abs(step.startPower - step.endPower) > 0.005;
+  const pieceCount = Math.min(64, Math.max(12, Math.ceil(step.seconds / 5)));
+  const heights = Array.from({ length: pieceCount }, (_, index) => {
+    const progress = pieceCount === 1 ? 0 : index / (pieceCount - 1);
+    return getPickerPreviewHeight(step.startPower + (step.endPower - step.startPower) * progress);
+  });
+
+  return <View style={[workoutPickerStyles.resultBar, { flex: step.seconds, height: Math.max(...heights), backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && workoutPickerStyles.resultRampBar]}>{isRamp ? <View pointerEvents="none" style={workoutPickerStyles.resultRampPieces}>{heights.map((height, index) => <View key={`${step.zone}-${index}`} style={[workoutPickerStyles.resultRampPiece, { height, backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View> : null}</View>;
+}
+
+function WorkoutPickerResult({ workout, onPress, isFavorite, onToggleFavorite, isRecentlyUsed }: { workout: WorkoutPickerResult; onPress: () => void; isFavorite: boolean; onToggleFavorite: () => void; isRecentlyUsed: boolean }) {
+  return <View style={workoutPickerStyles.resultRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.matchScore} Prozent passend, ${workout.duration}`} onPress={onPress} style={workoutPickerStyles.resultMain}>
+      <View style={[styles.catalogDot, workout.color === 'blue' ? styles.graphBlue : workout.color === 'green' ? styles.graphGreen : styles.graphRed]} />
+      <View style={workoutPickerStyles.resultCopy}><View style={workoutPickerStyles.resultTitleRow}><Text style={styles.catalogTitle}>{workout.title}</Text><Text style={workoutPickerStyles.matchScore}>{workout.matchScore}%</Text></View><Text style={styles.catalogMeta}>{workout.duration} · TSS {workout.tss} · {workoutDifficulty(workout)}{isRecentlyUsed ? ' · Zuletzt' : ''}</Text><View accessibilityRole="image" accessibilityLabel="Workoutprofil mit unterschiedlichen Intervallhöhen" style={workoutPickerStyles.resultBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <WorkoutPickerInterval key={`${workout.id}-${index}`} step={step} />)}</View></View>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `${workout.title} aus Favoriten entfernen` : `${workout.title} favorisieren`} accessibilityState={{ selected: isFavorite }} onPress={onToggleFavorite} style={styles.catalogFavoriteButton}><Text style={[styles.catalogFavoriteText, isFavorite && styles.catalogFavoriteTextSelected]}>{isFavorite ? '★' : '☆'}</Text></Pressable>
+  </View>;
+}
+
 export function WorkoutCatalogTabs({ initialCollection = 'structured', onOpenCategory, onOpenWorkout, onOpenSearch, onOpenRoutePicker, favoriteWorkoutIds, onToggleFavorite, recentWorkoutIds, maxHeartRate, onMaxHeartRateChange, heartRateConnected }: { initialCollection?: WorkoutCollection; onOpenCategory: (category: WorkoutCategory) => void; onOpenWorkout: (workoutId: string) => void; onOpenSearch: () => void; onOpenRoutePicker: () => void; favoriteWorkoutIds: string[]; onToggleFavorite: (workoutId: string) => void; recentWorkoutIds: string[]; maxHeartRate: number; onMaxHeartRateChange: (value: number) => void; heartRateConnected: boolean }) {
   const [collection, setCollection] = useState<WorkoutCollection>(initialCollection);
   const [filter, setFilter] = useState<CatalogFilter>('all');
-  const [sort, setSort] = useState<CatalogSort>('relevance');
+  const [showWorkoutPicker, setShowWorkoutPicker] = useState(false);
   const collectionOptions: Array<{ id: WorkoutCollection; label: string }> = [
     { id: 'structured', label: 'Strukturiert' },
     { id: 'heartRate', label: 'Herzfrequenz' },
@@ -360,19 +520,17 @@ export function WorkoutCatalogTabs({ initialCollection = 'structured', onOpenCat
     { id: 'favorites', label: 'Favoriten' },
     { id: 'recent', label: 'Zuletzt verwendet' },
   ];
-  const sortLabels: Record<CatalogSort, string> = { relevance: 'Relevanz', difficulty: 'Schwierigkeit', duration: 'Dauer' };
   const filterWorkouts = (workouts: CatalogWorkout[]) => workouts.filter((workout) => filter === 'all' || (filter === 'favorites' ? favoriteWorkoutIds.includes(workout.id) : recentWorkoutIds.includes(workout.id)));
-  const structuredResults = useMemo(() => sortWorkouts(filterWorkouts(structuredWorkouts), sort, recentWorkoutIds), [favoriteWorkoutIds, filter, recentWorkoutIds, sort]);
-  const heartRateResults = useMemo(() => sortWorkouts(filterWorkouts(heartRateWorkouts), sort, recentWorkoutIds), [favoriteWorkoutIds, filter, recentWorkoutIds, sort]);
+  const structuredResults = useMemo(() => sortWorkouts(filterWorkouts(structuredWorkouts), 'duration', recentWorkoutIds), [favoriteWorkoutIds, filter, recentWorkoutIds]);
+  const heartRateResults = useMemo(() => sortWorkouts(filterWorkouts(heartRateWorkouts), 'duration', recentWorkoutIds), [favoriteWorkoutIds, filter, recentWorkoutIds]);
   const showResults = filter !== 'all';
-  const cycleSort = () => setSort((current) => current === 'relevance' ? 'difficulty' : current === 'difficulty' ? 'duration' : 'relevance');
   const renderRows = (workouts: CatalogWorkout[]) => workouts.length > 0 ? <View style={styles.catalogList}>{workouts.map((workout) => <CatalogWorkoutRow key={workout.id} workout={workout} onPress={() => onOpenWorkout(workout.id)} isFavorite={favoriteWorkoutIds.includes(workout.id)} onToggleFavorite={() => onToggleFavorite(workout.id)} isRecentlyUsed={recentWorkoutIds.includes(workout.id)} />)}</View> : <View style={styles.catalogEmptyState}><Text style={styles.catalogEmptyTitle}>{filter === 'favorites' ? 'Noch keine Favoriten' : filter === 'recent' ? 'Noch keine zuletzt verwendeten Workouts' : 'Keine Workouts gefunden'}</Text><Text style={styles.catalogEmptyText}>{filter === 'all' ? 'Passe deine Suche an oder wähle eine andere Kategorie.' : 'Workouts erscheinen hier, sobald du sie öffnest oder favorisierst.'}</Text></View>;
 
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.catalogScreen} showsVerticalScrollIndicator={false}>
     <View style={styles.catalogHeader}><Text style={styles.catalogScreenTitle}>Training</Text><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Pressable accessibilityRole="button" accessibilityLabel="Route auswählen" accessibilityHint="Öffnet die Routensuche" onPress={onOpenRoutePicker} style={[styles.catalogSearchButton, { width: 74, borderRadius: 14 }]}><Text style={{ color: colors.blue, fontSize: 12, fontWeight: '900' }}>Route</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Workouts durchsuchen" accessibilityHint="Oeffnet alle Workouts mit Suchleiste" onPress={onOpenSearch} style={styles.catalogSearchButton}><Text style={styles.catalogSearchButtonIcon}>{'\u2315'}</Text></Pressable></View></View>
     <View style={styles.collectionSwitch} accessibilityRole="tablist">{collectionOptions.map((option) => <Pressable key={option.id} onPress={() => setCollection(option.id)} accessibilityRole="tab" accessibilityState={{ selected: collection === option.id }} style={[styles.collectionOption, collection === option.id && styles.collectionOptionSelected]}><Text style={[styles.collectionOptionText, collection === option.id && styles.collectionOptionTextSelected]}>{option.label}</Text></Pressable>)}</View>
-    <View style={styles.catalogControls}><View style={styles.catalogFilterRow}>{filterOptions.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: filter === option.id }} onPress={() => setFilter(option.id)} style={[styles.categoryChip, filter === option.id && styles.categoryChipSelected]}><Text style={[styles.categoryChipText, filter === option.id && styles.categoryChipTextSelected]}>{option.label}</Text></Pressable>)}</View><Pressable accessibilityRole="button" accessibilityLabel={`Sortierung: ${sortLabels[sort]}`} onPress={cycleSort} style={styles.catalogSortButton}><Text style={styles.catalogSortText}>Sort: {sortLabels[sort]}</Text></Pressable></View>
-    {collection === 'structured' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View><Text style={styles.catalogSectionTitle}>{showResults ? 'Suchergebnisse' : 'Nach Kategorie filtern'}</Text><Text style={styles.catalogSectionHint}>{showResults ? `${structuredResults.length} Workouts` : `${structuredWorkouts.length} strukturierte Workouts`}</Text></View><Text style={styles.catalogCount}>{showResults ? structuredResults.length : structuredWorkouts.length}</Text></View>{showResults ? renderRows(structuredResults) : <View style={styles.folderList}>{workoutCategories.map((category) => { const count = structuredWorkouts.filter((workout) => workout.categories.includes(category)).length; return <WorkoutFolderRow key={category} category={category} count={count} onPress={() => onOpenCategory(category)} />; })}</View>}</View>}
+    <View style={styles.catalogControls}><View style={styles.catalogFilterRow}>{filterOptions.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: filter === option.id }} onPress={() => setFilter(option.id)} style={[styles.categoryChip, filter === option.id && styles.categoryChipSelected]}><Text style={[styles.categoryChipText, filter === option.id && styles.categoryChipTextSelected]}>{option.label}</Text></Pressable>)}</View></View>
+    {collection === 'structured' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View style={{ flex: 1 }}><Text style={styles.catalogSectionTitle}>{showResults ? 'Suchergebnisse' : 'Nach Kategorie filtern'}</Text><Text style={styles.catalogSectionHint}>{showResults ? `${structuredResults.length} Workouts` : `${structuredWorkouts.length} strukturierte Workouts`}</Text></View>{showResults ? <Text style={styles.catalogCount}>{structuredResults.length}</Text> : <Pressable accessibilityRole="button" accessibilityLabel={showWorkoutPicker ? 'Workout-Finder schließen' : 'Passendes Workout finden'} accessibilityState={{ expanded: showWorkoutPicker }} onPress={() => setShowWorkoutPicker((value) => !value)} style={workoutPickerStyles.trigger}><Text style={workoutPickerStyles.triggerText}>{showWorkoutPicker ? 'Schließen' : 'Workout finden'}</Text></Pressable>}</View>{showResults ? renderRows(structuredResults) : <>{showWorkoutPicker ? <WorkoutPicker onOpenWorkout={onOpenWorkout} favoriteWorkoutIds={favoriteWorkoutIds} onToggleFavorite={onToggleFavorite} recentWorkoutIds={recentWorkoutIds} /> : null}<View style={styles.folderList}>{workoutCategories.map((category) => { const count = structuredWorkouts.filter((workout) => workout.categories.includes(category)).length; return <WorkoutFolderRow key={category} category={category} count={count} onPress={() => onOpenCategory(category)} />; })}</View></>}</View>}
     {collection === 'heartRate' && <View style={styles.catalogSection}><View style={styles.catalogSectionHeader}><View><Text style={styles.catalogSectionTitle}>Herzfrequenz-Trainings</Text><Text style={styles.catalogSectionHint}>{heartRateResults.length} Workouts nach deinen Zonen</Text></View><Text style={styles.catalogCount}>{heartRateResults.length}</Text></View>{renderRows(heartRateResults)}<HeartRateCollection maxHeartRate={maxHeartRate} onMaxHeartRateChange={onMaxHeartRateChange} heartRateConnected={heartRateConnected} /></View>}
   </ScrollView>;
 }
@@ -381,7 +539,7 @@ export function WorkoutCatalogTabs({ initialCollection = 'structured', onOpenCat
 export function WorkoutSearchScreen({ onBack, onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, recentWorkoutIds }: { onBack: () => void; onOpenWorkout: (workoutId: string) => void; favoriteWorkoutIds: string[]; onToggleFavorite: (workoutId: string) => void; recentWorkoutIds: string[] }) {
   const [searchQuery, setSearchQuery] = useState('');
   const allWorkouts = useMemo(() => [...structuredWorkouts, ...heartRateWorkouts], []);
-  const results = useMemo(() => sortWorkouts(allWorkouts.filter((workout) => matchesWorkout(workout, searchQuery)), 'relevance', recentWorkoutIds), [allWorkouts, recentWorkoutIds, searchQuery]);
+  const results = useMemo(() => sortWorkouts(allWorkouts.filter((workout) => matchesWorkout(workout, searchQuery)), 'duration', recentWorkoutIds), [allWorkouts, recentWorkoutIds, searchQuery]);
 
   return <View style={[styles.workoutSearchScreen, { flex: 1 }]}>
     <View style={styles.workoutSearchHeader}><Pressable accessibilityRole="button" accessibilityLabel="Zurueck zu Workouts" onPress={onBack} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>{'\u2039'}</Text></Pressable><View style={styles.workoutSearchHeaderCopy}><Text style={styles.workoutSearchTitle}>Alle Workouts</Text><Text style={styles.workoutSearchSubtitle}>{allWorkouts.length} Workouts</Text></View></View>
@@ -420,7 +578,19 @@ function HeartRateStartButton({ label, connected }: { label: string; connected: 
 }
 
 function CatalogWorkoutRow({ workout, onPress, isFavorite, onToggleFavorite, isRecentlyUsed }: { workout: CatalogWorkout; onPress: () => void; isFavorite: boolean; onToggleFavorite: () => void; isRecentlyUsed: boolean }) {
-  return <View style={styles.catalogWorkoutRow}><Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.duration}, ${workoutDifficulty(workout)}`} onPress={onPress} style={styles.catalogWorkoutMain}><View style={[styles.catalogDot, workout.color === 'blue' ? styles.graphBlue : workout.color === 'green' ? styles.graphGreen : styles.graphRed]} /><View style={styles.catalogCopy}><Text style={styles.catalogTitle}>{workout.title}</Text><Text style={styles.catalogMeta}>{workout.meta} · {workoutDifficulty(workout)}{isRecentlyUsed ? ' · Zuletzt verwendet' : ''}</Text><View style={styles.workoutTags}>{workout.categories.slice(0, 3).map((category) => <Text key={category} style={styles.workoutTag}>{categoryLabels[category as WorkoutCategory] ?? category}</Text>)}</View></View><Text style={styles.chevron}>›</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `${workout.title} aus Favoriten entfernen` : `${workout.title} favorisieren`} accessibilityState={{ selected: isFavorite }} onPress={onToggleFavorite} style={styles.catalogFavoriteButton}><Text style={[styles.catalogFavoriteText, isFavorite && styles.catalogFavoriteTextSelected]}>{isFavorite ? '★' : '☆'}</Text></Pressable></View>;
+  return <View style={styles.catalogWorkoutRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.duration}, ${workoutDifficulty(workout)}`} onPress={onPress} style={styles.catalogWorkoutMain}>
+      <View style={[styles.catalogDot, workout.color === 'blue' ? styles.graphBlue : workout.color === 'green' ? styles.graphGreen : styles.graphRed]} />
+      <View style={styles.catalogCopy}>
+        <Text style={styles.catalogTitle}>{workout.title}</Text>
+        <Text style={styles.catalogMeta}>{workout.meta}</Text>
+        <View style={styles.catalogRatingRow}><WorkoutDifficultyStars intensity={workout.intensity} />{isRecentlyUsed ? <Text style={styles.catalogMeta}>· Zuletzt verwendet</Text> : null}</View>
+        <View style={styles.workoutTags}>{workout.categories.slice(0, 3).map((category) => <Text key={category} style={styles.workoutTag}>{categoryLabels[category as WorkoutCategory] ?? category}</Text>)}</View>
+      </View>
+      <Text style={styles.chevron}>›</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `${workout.title} aus Favoriten entfernen` : `${workout.title} favorisieren`} accessibilityState={{ selected: isFavorite }} onPress={onToggleFavorite} style={styles.catalogFavoriteButton}><Text style={[styles.catalogFavoriteText, isFavorite && styles.catalogFavoriteTextSelected]}>{isFavorite ? '★' : '☆'}</Text></Pressable>
+  </View>;
 }
 
 function WorkoutFolderRow({ category, count, expanded = false, onPress }: { category: WorkoutCategory; count: number; expanded?: boolean; onPress: () => void }) {
@@ -430,7 +600,7 @@ function WorkoutFolderRow({ category, count, expanded = false, onPress }: { cate
 export function IntervalSelectionScreen({ category, onBack, onOpenWorkout, favoriteWorkoutIds, onToggleFavorite, recentWorkoutIds }: { category: WorkoutCategory; onBack: () => void; onOpenWorkout: (workoutId: string) => void; favoriteWorkoutIds: string[]; onToggleFavorite: (workoutId: string) => void; recentWorkoutIds: string[] }) {
   const workouts = useMemo(() => structuredWorkouts.filter((workout) => workout.categories.includes(category)), [category]);
   const [filter, setFilter] = useState<CatalogFilter>('all');
-  const [sort, setSort] = useState<CatalogSort>('relevance');
+  const [sort, setSort] = useState<CatalogSort>('duration');
   const filterOptions: Array<{ id: CatalogFilter; label: string; accessibilityLabel: string }> = [
     { id: 'all', label: 'Alle', accessibilityLabel: 'Alle Workouts anzeigen' },
     { id: 'favorites', label: 'Favoriten', accessibilityLabel: 'Nur Favoriten anzeigen' },
@@ -463,8 +633,8 @@ export function IntervalSelectionScreen({ category, onBack, onOpenWorkout, favor
 function IntervalWorkoutRow({ workout, onPress, isFavorite, onToggleFavorite, isRecentlyUsed }: { workout: CatalogWorkout; onPress: () => void; isFavorite: boolean; onToggleFavorite: () => void; isRecentlyUsed: boolean }) {
   return <View style={styles.intervalWorkoutRow}><Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, ${workout.duration}, ${workoutDifficulty(workout)}, TSS ${workout.tss}`} onPress={onPress} style={styles.intervalWorkoutMain}>
     <View style={styles.intervalTitleRow}><Text style={styles.intervalWorkoutTitle}>{workout.title}</Text><Text style={styles.intervalChevron}>›</Text></View>
-    <View style={styles.intervalMetaRow}><Text style={styles.intervalMetaIcon}>◷</Text><Text style={styles.intervalMetaText}>{workout.duration}</Text><Text style={styles.intervalMetaDivider}>|</Text><Text style={styles.intervalRating}>{workoutDifficulty(workout)}</Text><Text style={styles.intervalMetaDivider}>|</Text><Text style={styles.intervalMetaText}>TSS {workout.tss}</Text>{isRecentlyUsed ? <Text style={styles.intervalMetaText}>· Zuletzt</Text> : null}</View>
-    <View style={styles.intervalPreview}><Text style={styles.ftpGuide}>FTP 230 W</Text><View style={styles.ftpLine} /><View style={styles.intervalBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <View key={`${step.zone}-${index}`} style={[styles.intervalBar, { flex: step.seconds, minWidth: step.seconds <= 60 ? 6 : 8, height: intervalPreviewHeights[step.zone], backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View></View>
+    <View style={styles.intervalMetaRow}><Text style={styles.intervalMetaIcon}>◷</Text><Text style={styles.intervalMetaText}>{workout.duration}</Text><Text style={styles.intervalMetaDivider}>|</Text><WorkoutDifficultyStars intensity={workout.intensity} /><Text style={styles.intervalMetaDivider}>|</Text><Text style={styles.intervalMetaText}>TSS {workout.tss}</Text>{isRecentlyUsed ? <Text style={styles.intervalMetaText}>· Zuletzt</Text> : null}</View>
+    <View style={styles.intervalPreview}><Text style={styles.ftpGuide}>FTP 230 W</Text><View style={styles.ftpLine} /><View style={styles.intervalBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <WorkoutPreviewBar key={`${step.zone}-${index}`} step={step} style={styles.intervalBar} minWidth={step.seconds <= 60 ? 6 : 8} accessibilityLabel={`${formatWorkoutDuration(step.seconds)}, ${Math.round(step.startPower * 100)} bis ${Math.round(step.endPower * 100)} Prozent FTP`} />)}</View></View>
   </Pressable><Pressable accessibilityRole="button" accessibilityLabel={isFavorite ? `${workout.title} aus Favoriten entfernen` : `${workout.title} favorisieren`} accessibilityState={{ selected: isFavorite }} onPress={onToggleFavorite} style={styles.intervalFavoriteButton}><Text style={[styles.catalogFavoriteText, isFavorite && styles.catalogFavoriteTextSelected]}>{isFavorite ? '★' : '☆'}</Text></Pressable></View>;
 }
 
@@ -506,19 +676,60 @@ export function WorkoutDetailScreen({ workoutId, onBack, onOpenDevices, ftp, tra
   const segments = createWorkoutSegments(workout, ftp);
   const powerRange = getWorkoutPowerRange(workout, ftp);
   const intensityDescription = getIntensityDescription(workout.intensity);
-  const segmentSummary = segments.map((segment) => `${segment.type} ${segment.seconds} Sekunden`).join(', ');
+  const previewSteps = getWorkoutPreviewSteps(workout);
+  const [hoveredPreviewIndex, setHoveredPreviewIndex] = useState<number | null>(null);
+  const hoveredPreviewStep = hoveredPreviewIndex === null ? undefined : previewSteps[hoveredPreviewIndex];
+  const segmentSummary = segments.map((segment) => `${segment.type} ${formatWorkoutDuration(segment.seconds)}`).join(', ');
 
   return <View style={styles.workoutDetailScreen}>
     <View style={styles.workoutDetailHeader}><Pressable accessibilityRole="button" accessibilityLabel="Zurück zur Intervallliste" onPress={onBack} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>‹</Text></Pressable><Text style={styles.workoutDetailHeaderTitle}>Workout</Text><Pressable accessibilityRole="button" accessibilityLabel={_isFavorite ? 'Workout aus Favoriten entfernen' : 'Workout favorisieren'} accessibilityState={{ selected: _isFavorite }} onPress={_onToggleFavorite} style={styles.catalogFavoriteButton}><Text style={[styles.catalogFavoriteText, _isFavorite && styles.catalogFavoriteTextSelected]}>{_isFavorite ? '★' : '☆'}</Text></Pressable></View>
     <View style={styles.workoutDetailIntro}><Text style={styles.workoutDetailCategory}>{categoryLabels[workout.categories[0] as WorkoutCategory] ?? workout.categories[0]}</Text><Text style={styles.workoutDetailTitle}>{workout.title}</Text><Text style={styles.workoutDetailSubtitle}>{workout.meta.replace(/ - /g, ' · ')}</Text></View>
-    <View accessibilityRole="image" accessibilityLabel={`${workout.title} Leistungsprofil. ${segmentSummary}. Ziel ${powerRange.minWatts} bis ${powerRange.maxWatts} Watt bei FTP ${ftp} Watt.`} style={styles.workoutPowerCard}><View style={styles.workoutPowerHeader}><Text style={styles.workoutPowerLabel}>POWER-PROFIL</Text><Text style={styles.workoutPowerFtp}>FTP {ftp} W</Text></View><View style={styles.workoutPowerChart}><Text style={styles.workoutPowerGuide}>Intensität</Text><View style={styles.workoutPowerLine} /><View style={styles.workoutPowerBars}>{getWorkoutPreviewSteps(workout).map((step, index) => <View key={`${step.zone}-${index}`} style={[styles.workoutPowerBar, { flex: step.seconds, minWidth: step.seconds <= 60 ? 8 : 10, height: intervalPreviewHeights[step.zone] * 1.75, backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View><View style={styles.workoutPowerAxis}><Text style={styles.workoutPowerAxisText}>Start</Text><Text style={styles.workoutPowerAxisText}>Workoutverlauf</Text><Text style={styles.workoutPowerAxisText}>Ende</Text></View></View></View>
+    <View accessibilityRole="image" accessibilityLabel={`${workout.title} Leistungsprofil. ${segmentSummary}. Ziel ${powerRange.minWatts} bis ${powerRange.maxWatts} Watt bei FTP ${ftp} Watt.`} style={styles.workoutPowerCard}><View style={styles.workoutPowerHeader}><Text style={styles.workoutPowerLabel}>POWER-PROFIL</Text><Text style={styles.workoutPowerFtp}>FTP {ftp} W</Text></View><View style={styles.workoutPowerChart}><Text style={styles.workoutPowerGuide}>Intensität</Text>{hoveredPreviewStep ? <View pointerEvents="none" style={styles.workoutPowerTooltip}><Text style={styles.workoutPowerTooltipText}>{formatWorkoutDuration(hoveredPreviewStep.seconds)} · {Math.round(hoveredPreviewStep.startPower * ftp)}–{Math.round(hoveredPreviewStep.endPower * ftp)} W</Text></View> : null}<View style={styles.workoutPowerLine} /><View style={styles.workoutPowerBars}>{previewSteps.map((step, index) => <WorkoutPreviewBar key={`${step.zone}-${index}`} step={step} scale={1.75} style={styles.workoutPowerBar} minWidth={step.seconds <= 60 ? 8 : 10} onHoverIn={() => setHoveredPreviewIndex(index)} onHoverOut={() => setHoveredPreviewIndex(null)} onPress={() => setHoveredPreviewIndex(hoveredPreviewIndex === index ? null : index)} accessibilityLabel={`${formatWorkoutDuration(step.seconds)}, ${Math.round(step.startPower * 100)} bis ${Math.round(step.endPower * 100)} Prozent FTP`} />)}</View><View style={styles.workoutPowerAxis}><Text style={styles.workoutPowerAxisText}>Start</Text><Text style={styles.workoutPowerAxisText}>Workoutverlauf</Text><Text style={styles.workoutPowerAxisText}>Ende</Text></View></View></View>
     {showStartAction && <WorkoutStartButton workoutTitle={workout.title} state={startState} errorMessage={startError} onPress={onStartWorkout} />}
     <View style={styles.workoutTargetSummary}><View style={styles.workoutTargetItem}><Text style={styles.workoutTargetValue}>{powerRange.minWatts}–{powerRange.maxWatts} W</Text><Text style={styles.workoutTargetLabel}>Zielwatt</Text></View><View style={styles.workoutTargetDivider} /><View style={styles.workoutTargetItem}><Text style={styles.workoutTargetValue}>{ftp} W</Text><Text style={styles.workoutTargetLabel}>FTP-Basis</Text></View><View style={styles.workoutTargetDivider} /><View style={[styles.workoutTargetItem, styles.workoutTargetItemWide]}><Text style={styles.workoutTargetValue}>{intensityDescription}</Text><Text style={styles.workoutTargetLabel}>Intensität</Text></View></View>
     <View style={styles.workoutDevicesSection}><View style={styles.workoutSegmentsHeading}><Text style={styles.workoutSegmentsTitle}>Benötigte Geräte</Text><Text style={styles.workoutSegmentsCount}>{trainerConnected && heartRateConnected ? 'Alles bereit' : 'Verbindung fehlt'}</Text></View><View style={styles.workoutDevicesList}><WorkoutDeviceRow icon="⌁" title="Indoor-Trainer" connected={trainerConnected} onPress={onOpenDevices} /><WorkoutDeviceRow icon="♥" title="Herzfrequenzsensor" connected={heartRateConnected} onPress={onOpenDevices} /></View>{!trainerControlSupported && <Text style={styles.workoutDeviceNotice}>Der Trainer liefert Daten, unterstützt aber keine Zielwatt-Steuerung.</Text>}</View>
     <View style={styles.workoutFacts}><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{workout.duration}</Text><Text style={styles.workoutFactLabel}>Gesamtlänge</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{segments.length}</Text><Text style={styles.workoutFactLabel}>Segmente</Text></View><View style={styles.workoutFactDivider} /><View style={styles.workoutFact}><Text style={styles.workoutFactValue}>{workout.source?.author ?? 'Ride Your Bike'}</Text><Text style={styles.workoutFactLabel}>Autor</Text></View></View>
-    <View style={styles.workoutSegmentsSection}><View style={styles.workoutSegmentsHeading}><Text style={styles.workoutSegmentsTitle}>Intervalle</Text><Text style={styles.workoutSegmentsCount}>{segments.length} Segmente</Text></View><View style={styles.workoutSegmentsList}>{segments.map((segment, index) => <View key={segment.id} style={styles.workoutSegmentRow}><View style={[styles.workoutSegmentMarker, segment.type === 'Sprint' ? styles.workoutSegmentMarkerSprint : segment.type === 'Ramp-up' || segment.type === 'Ramp-down' ? styles.workoutSegmentMarkerRamp : segment.type === 'Recovery' || segment.type === 'Cool-down' ? styles.workoutSegmentMarkerRecovery : styles.workoutSegmentMarkerSteady]}><Text style={styles.workoutSegmentNumber}>{String(index + 1).padStart(2, '0')}</Text></View><View style={styles.workoutSegmentCopy}><Text style={styles.workoutSegmentType}>{segmentLabels[segment.type]}</Text><Text style={styles.workoutSegmentHint}>{segmentHints[segment.type]}</Text></View><View style={styles.workoutSegmentStats}><Text style={styles.workoutSegmentTarget}>{segment.targetWatts} W</Text><Text style={styles.workoutSegmentDuration}>{segment.seconds} Sek.</Text></View></View>)}</View></View>
+    <View style={styles.workoutSegmentsSection}><View style={styles.workoutSegmentsHeading}><Text style={styles.workoutSegmentsTitle}>Intervalle</Text><Text style={styles.workoutSegmentsCount}>{segments.length} Segmente</Text></View><View style={styles.workoutSegmentsList}>{segments.map((segment, index) => <View key={segment.id} style={styles.workoutSegmentRow}><View style={[styles.workoutSegmentMarker, segment.type === 'Sprint' ? styles.workoutSegmentMarkerSprint : segment.type === 'Ramp-up' || segment.type === 'Ramp-down' ? styles.workoutSegmentMarkerRamp : segment.type === 'Recovery' || segment.type === 'Cool-down' ? styles.workoutSegmentMarkerRecovery : styles.workoutSegmentMarkerSteady]}><Text style={styles.workoutSegmentNumber}>{String(index + 1).padStart(2, '0')}</Text></View><View style={styles.workoutSegmentCopy}><Text style={styles.workoutSegmentType}>{segmentLabels[segment.type]}</Text><Text style={styles.workoutSegmentHint}>{segmentHints[segment.type]}</Text></View><View style={styles.workoutSegmentStats}><Text style={styles.workoutSegmentTarget}>{getWorkoutSegmentTargetLabel(segment)}</Text><Text style={styles.workoutSegmentDuration}>{formatWorkoutDuration(segment.seconds)}</Text></View></View>)}</View></View>
   </View>;
 }
+
+const workoutPickerStyles = StyleSheet.create({
+  trigger: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 10, backgroundColor: colors.blueSoft },
+  triggerText: { color: colors.blue, fontSize: 11, fontWeight: '900' },
+  panel: { gap: 14, padding: 14, borderRadius: 16, backgroundColor: colors.blueSoft },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headingCopy: { flex: 1, gap: 2 },
+  heading: { color: colors.ink, fontSize: 17, lineHeight: 22, fontWeight: '900' },
+  headingHint: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  adjustRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  adjuster: { flexGrow: 1, flexShrink: 1, flexBasis: 132, minWidth: 132, gap: 6, padding: 10, borderRadius: 13, backgroundColor: colors.card },
+  controlLabel: { color: colors.ink, fontSize: 12, fontWeight: '900' },
+  adjusterControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  adjustButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.background },
+  adjustButtonDisabled: { opacity: 0.45 },
+  adjustButtonText: { color: colors.ink, fontSize: 21, lineHeight: 24, fontWeight: '700' },
+  adjustValue: { flex: 1, color: colors.blue, fontSize: 15, fontWeight: '900', textAlign: 'center', fontVariant: ['tabular-nums'] },
+  submitButton: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, borderRadius: 15, backgroundColor: colors.accent },
+  submitText: { color: colors.ink, fontSize: 14, fontWeight: '900' },
+  submitArrow: { color: colors.ink, fontSize: 22, lineHeight: 24, fontWeight: '800' },
+  resultsHeading: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 },
+  resultsTitle: { color: colors.ink, fontSize: 17, lineHeight: 22, fontWeight: '900' },
+  resultsCount: { color: colors.muted, fontSize: 11, fontWeight: '800', paddingBottom: 2 },
+  resultsList: { gap: 7 },
+  resultRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 10, borderRadius: 13, backgroundColor: colors.card },
+  resultMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 9, minHeight: 64 },
+  resultCopy: { flex: 1, minWidth: 0, gap: 4 },
+  resultTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  matchScore: { color: colors.accentDark, fontSize: 10, fontWeight: '900' },
+  resultBars: { height: 32, flexDirection: 'row', alignItems: 'flex-end', gap: 2, marginTop: 2 },
+  resultBar: { minWidth: 3, maxHeight: 32, borderWidth: 1, borderRadius: 2 },
+  resultRampBar: { flexDirection: 'row', alignItems: 'flex-end', overflow: 'hidden', backgroundColor: 'transparent' },
+  resultRampPieces: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', height: '100%' },
+  resultRampPiece: { flex: 1 },
+  emptyState: { gap: 3, padding: 12, borderRadius: 12, backgroundColor: colors.card },
+  emptyTitle: { color: colors.ink, fontSize: 12, fontWeight: '900' },
+  emptyText: { color: colors.muted, fontSize: 11, lineHeight: 15 },
+});
 
 export function WorkoutPlayerScreen({ workoutId, ftp, metrics, trainerConnected, onSetTargetPower, onExit }: { workoutId: string; ftp: number; metrics: { power: number; cadence: number; speed: number; heartRate?: number }; trainerConnected: boolean; onSetTargetPower: (watts: number) => void | Promise<void>; onExit: () => void }) {
   const workout = [...structuredWorkouts, ...heartRateWorkouts].find((item) => item.id === workoutId);
@@ -534,17 +745,19 @@ export function WorkoutPlayerScreen({ workoutId, ftp, metrics, trainerConnected,
   }
   const activeSegment = segments[activeSegmentIndex];
   const activeRemainingSeconds = activeSegment ? Math.max(0, activeSegment.seconds - remainingForIndex) : 0;
+  const activeElapsedSeconds = activeSegment ? Math.max(0, activeSegment.seconds - activeRemainingSeconds) : 0;
+  const activeTargetWatts = activeSegment ? getActiveSegmentTargetWatts(activeSegment, activeElapsedSeconds) : 0;
   const nextSegment = segments[activeSegmentIndex + 1];
 
   useEffect(() => {
     const timer = setInterval(() => setElapsedSeconds((value) => Math.min(value + 1, totalSeconds)), 1000);
     return () => clearInterval(timer);
   }, [totalSeconds]);
-  useEffect(() => { if (activeSegment) void onSetTargetPower(activeSegment.targetWatts); }, [activeSegmentIndex, onSetTargetPower]);
+  useEffect(() => { if (activeSegment) void onSetTargetPower(activeTargetWatts); }, [activeSegmentIndex, activeTargetWatts, onSetTargetPower]);
 
   if (!workout || !activeSegment) return null;
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   const progress = totalSeconds > 0 ? elapsedSeconds / totalSeconds : 0;
 
-  return <View style={styles.workoutPlayerScreen}><View style={styles.workoutPlayerHeader}><Pressable accessibilityRole="button" accessibilityLabel="Workout beenden" onPress={onExit} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>‹</Text></Pressable><View style={styles.workoutPlayerHeaderCopy}><Text style={styles.workoutPlayerEyebrow}>WORKOUT LÄUFT</Text><Text style={styles.workoutPlayerTitle}>{workout.title}</Text></View><View style={styles.workoutPlayerStatus}><View style={[styles.workoutPlayerStatusDot, !trainerConnected && styles.workoutPlayerStatusDotMissing]} /><Text style={styles.workoutPlayerStatusText}>{trainerConnected ? 'Trainer' : 'Getrennt'}</Text></View></View><View style={styles.workoutPlayerHero}><Text style={styles.workoutPlayerSegmentLabel}>{segmentLabels[activeSegment.type]}</Text><Text style={styles.workoutPlayerCountdown}>{formatTime(activeRemainingSeconds)}</Text><Text style={styles.workoutPlayerTarget}>Ziel {activeSegment.targetWatts} W</Text><View style={styles.workoutPlayerProgressTrack}><View style={[styles.workoutPlayerProgressFill, { width: `${Math.round(progress * 100)}%` }]} /></View><Text style={styles.workoutPlayerProgressLabel}>{formatTime(elapsedSeconds)} von {formatTime(totalSeconds)}</Text></View><View style={styles.workoutPlayerMetrics}><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{Math.round(metrics.power)} W</Text><Text style={styles.workoutPlayerMetricLabel}>Aktuell</Text></View><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{Math.round(metrics.cadence)}</Text><Text style={styles.workoutPlayerMetricLabel}>rpm</Text></View><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{metrics.heartRate === undefined ? '—' : Math.round(metrics.heartRate)}</Text><Text style={styles.workoutPlayerMetricLabel}>bpm</Text></View></View><View style={styles.workoutPlayerNext}><Text style={styles.workoutPlayerNextLabel}>ALS NÄCHSTES</Text><Text style={styles.workoutPlayerNextTitle}>{nextSegment ? `${segmentLabels[nextSegment.type]} · ${nextSegment.targetWatts} W` : 'Workout abschließen'}</Text><Text style={styles.workoutPlayerNextHint}>{nextSegment ? `${formatTime(nextSegment.seconds)} Belastung` : 'Gleichmäßiges Ausfahren'}</Text></View><MotionPressable accessibilityRole="button" accessibilityLabel="Workout beenden" onPress={onExit} style={styles.workoutPlayerExit}><Text style={styles.workoutPlayerExitText}>Workout beenden</Text></MotionPressable></View>;
+  return <View style={styles.workoutPlayerScreen}><View style={styles.workoutPlayerHeader}><Pressable accessibilityRole="button" accessibilityLabel="Workout beenden" onPress={onExit} style={styles.intervalBackButton}><Text style={styles.intervalBackIcon}>‹</Text></Pressable><View style={styles.workoutPlayerHeaderCopy}><Text style={styles.workoutPlayerEyebrow}>WORKOUT LÄUFT</Text><Text style={styles.workoutPlayerTitle}>{workout.title}</Text></View><View style={styles.workoutPlayerStatus}><View style={[styles.workoutPlayerStatusDot, !trainerConnected && styles.workoutPlayerStatusDotMissing]} /><Text style={styles.workoutPlayerStatusText}>{trainerConnected ? 'Trainer' : 'Getrennt'}</Text></View></View><View style={styles.workoutPlayerHero}><Text style={styles.workoutPlayerSegmentLabel}>{segmentLabels[activeSegment.type]}</Text><Text style={styles.workoutPlayerCountdown}>{formatTime(activeRemainingSeconds)}</Text><Text style={styles.workoutPlayerTarget}>Ziel {activeTargetWatts} W</Text><View style={styles.workoutPlayerProgressTrack}><View style={[styles.workoutPlayerProgressFill, { width: `${Math.round(progress * 100)}%` }]} /></View><Text style={styles.workoutPlayerProgressLabel}>{formatTime(elapsedSeconds)} von {formatTime(totalSeconds)}</Text></View><View style={styles.workoutPlayerMetrics}><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{Math.round(metrics.power)} W</Text><Text style={styles.workoutPlayerMetricLabel}>Aktuell</Text></View><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{Math.round(metrics.cadence)}</Text><Text style={styles.workoutPlayerMetricLabel}>rpm</Text></View><View style={styles.workoutPlayerMetric}><Text style={styles.workoutPlayerMetricValue}>{metrics.heartRate === undefined ? '—' : Math.round(metrics.heartRate)}</Text><Text style={styles.workoutPlayerMetricLabel}>bpm</Text></View></View><View style={styles.workoutPlayerNext}><Text style={styles.workoutPlayerNextLabel}>ALS NÄCHSTES</Text><Text style={styles.workoutPlayerNextTitle}>{nextSegment ? `${segmentLabels[nextSegment.type]} · ${getWorkoutSegmentTargetLabel(nextSegment)}` : 'Workout abschließen'}</Text><Text style={styles.workoutPlayerNextHint}>{nextSegment ? `${formatWorkoutDuration(nextSegment.seconds)} Belastung` : 'Gleichmäßiges Ausfahren'}</Text></View><MotionPressable accessibilityRole="button" accessibilityLabel="Workout beenden" onPress={onExit} style={styles.workoutPlayerExit}><Text style={styles.workoutPlayerExitText}>Workout beenden</Text></MotionPressable></View>;
 }

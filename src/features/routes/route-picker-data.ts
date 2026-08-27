@@ -282,6 +282,8 @@ export function createRouteSegments(route: RouteTemplate, ftp: number) {
       type: targetWatts > previousWatts + 15 ? 'Ramp-up' as const : targetWatts < previousWatts - 15 ? 'Ramp-down' as const : 'Steady' as const,
       seconds,
       targetWatts,
+      startWatts: previousWatts,
+      endWatts: targetWatts,
     };
     previousWatts = targetWatts;
     return segment;
