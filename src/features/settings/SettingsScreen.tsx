@@ -12,6 +12,7 @@ type MoreScreenProps = {
   onOpenDevices: () => void;
   appleHealthStatus: IntegrationStatus;
   stravaStatus: IntegrationStatus;
+  stravaError?: string;
   onAppleHealthAction: () => void;
   onStravaAction: () => void;
   onOpenHelp: () => void;
@@ -26,6 +27,7 @@ export function MoreScreen({
   onOpenDevices,
   appleHealthStatus,
   stravaStatus,
+  stravaError,
   onAppleHealthAction,
   onStravaAction,
   onOpenHelp,
@@ -69,7 +71,7 @@ export function MoreScreen({
       <View style={styles.settingsPanel}>
         <IntegrationRow icon="♥" title="Apple Health" description="Abgeschlossene Workouts und Herzfrequenz werden in Apple Health geschrieben." status={appleHealthStatus} onPress={onAppleHealthAction} />
         <View style={styles.settingsDivider} />
-        <IntegrationRow icon="S" title="Strava" description="Abgeschlossene Fahrten werden als Aktivität nach Strava exportiert." status={stravaStatus} onPress={onStravaAction} orange />
+        <IntegrationRow icon="S" title="Strava" description="Verbinde dein Strava-Konto über OAuth." status={stravaStatus} errorMessage={stravaError} onPress={onStravaAction} orange />
       </View>
     </View>
 
@@ -146,10 +148,10 @@ function Toggle({ value, onChange, label }: { value: boolean; onChange: (value: 
   return <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} onPress={() => onChange(!value)} style={({ pressed }) => [styles.toggle, value && styles.toggleOn, pressed && localStyles.togglePressed]}><View style={[styles.toggleThumb, value && styles.toggleThumbOn]} /></Pressable>;
 }
 
-function IntegrationRow({ icon, title, description, status, onPress, orange = false }: { icon: string; title: string; description: string; status: IntegrationStatus; onPress: () => void; orange?: boolean }) {
+function IntegrationRow({ icon, title, description, status, errorMessage, onPress, orange = false }: { icon: string; title: string; description: string; status: IntegrationStatus; errorMessage?: string; onPress: () => void; orange?: boolean }) {
   const statusText = status === 'connected' ? 'Verbunden' : status === 'connecting' ? 'Wird verbunden …' : status === 'error' ? 'Verbindung fehlgeschlagen' : 'Nicht verbunden';
   const actionText = status === 'connected' ? 'Trennen' : status === 'connecting' ? 'Wird verbunden' : status === 'error' ? 'Erneut versuchen' : 'Verbinden';
-  return <View style={styles.integrationRow}><View style={[styles.integrationIcon, orange && styles.integrationIconOrange]}><Text style={styles.integrationIconText}>{icon}</Text></View><View style={styles.catalogCopy}><Text style={styles.preferenceTitle}>{title}</Text><Text style={styles.preferenceDescription}>{description}</Text><Text style={[localStyles.integrationStatus, status === 'connected' && localStyles.integrationStatusConnected, status === 'error' && localStyles.integrationStatusError]}>{statusText}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`${title} ${actionText.toLowerCase()}`} accessibilityState={{ busy: status === 'connecting' }} disabled={status === 'connecting'} onPress={onPress} style={({ pressed }) => [localStyles.integrationAction, status === 'connected' && localStyles.integrationActionConnected, status === 'error' && localStyles.integrationActionError, status === 'connecting' && localStyles.integrationActionDisabled, pressed && localStyles.integrationActionPressed]}><Text style={[localStyles.integrationActionText, status === 'connected' && localStyles.integrationActionTextConnected, status === 'error' && localStyles.integrationActionTextError]}>{actionText}</Text></Pressable></View>;
+  return <View style={styles.integrationRow}><View style={[styles.integrationIcon, orange && styles.integrationIconOrange]}><Text style={styles.integrationIconText}>{icon}</Text></View><View style={styles.catalogCopy}><Text style={styles.preferenceTitle}>{title}</Text><Text style={styles.preferenceDescription}>{description}</Text><Text style={[localStyles.integrationStatus, status === 'connected' && localStyles.integrationStatusConnected, status === 'error' && localStyles.integrationStatusError]}>{errorMessage ?? statusText}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`${title} ${actionText.toLowerCase()}`} accessibilityState={{ busy: status === 'connecting' }} disabled={status === 'connecting'} onPress={onPress} style={({ pressed }) => [localStyles.integrationAction, status === 'connected' && localStyles.integrationActionConnected, status === 'error' && localStyles.integrationActionError, status === 'connecting' && localStyles.integrationActionDisabled, pressed && localStyles.integrationActionPressed]}><Text style={[localStyles.integrationActionText, status === 'connected' && localStyles.integrationActionTextConnected, status === 'error' && localStyles.integrationActionTextError]}>{actionText}</Text></Pressable></View>;
 }
 
 function SettingsActionRow({ title, description, onPress, destructive = false }: { title: string; description: string; onPress: () => void; destructive?: boolean }) {

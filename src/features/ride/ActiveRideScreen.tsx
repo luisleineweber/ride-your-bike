@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { TrainerMetrics } from '@/domain/trainer';
+import type { RideSample } from '@/domain/history';
 import type { WorkoutSegment } from '@/features/workouts/WorkoutCatalogScreen';
 import { colors } from '@/theme/colors';
 import { MotionPressable } from '@/ui/MotionPressable';
@@ -15,10 +16,17 @@ export type ActiveRideScreenProps = {
   trainerControlSupported: boolean;
   onSetTargetPower: (watts: number) => void | Promise<void>;
   onReconnect: () => void | Promise<void>;
-  onFinish: () => void;
+  onFinish: (result: RideFinishResult) => void;
 };
 
-type RideStatus = 'running' | 'paused' | 'background-paused' | 'control-error';
+type RideStatus = 'running' | 'paused' | 'background-paused' | 'control-error' | 'completed';
+
+export type RideFinishResult = {
+  completed: boolean;
+  elapsedSeconds: number;
+  startedAt: string;
+  samples: RideSample[];
+};
 
 const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -28,10 +36,15 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
   const [status, setStatus] = useState<RideStatus>('running');
   const [controlError, setControlError] = useState<string>();
   const startedAtRef = useRef(Date.now());
+  const startedAtIsoRef = useRef(new Date().toISOString());
   const pausedElapsedRef = useRef(0);
   const previousAppState = useRef<AppStateStatus>(AppState.currentState);
+  const metricsRef = useRef(metrics);
+  const elapsedRef = useRef(0);
+  const samplesRef = useRef<RideSample[]>([]);
+  metricsRef.current = metrics;
 
-  const isPaused = status === 'paused' || status === 'background-paused';
+  const isPaused = status === 'paused' || status === 'background-paused' || status === 'control-error' || status === 'completed';
   const safeElapsed = Math.min(totalSeconds, Math.max(0, elapsedSeconds));
   let remainder = safeElapsed;
   let activeSegmentIndex = Math.max(0, segments.length - 1);
@@ -43,8 +56,9 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
     remainder -= segments[index].seconds;
   }
   const activeSegment = segments[activeSegmentIndex];
-  const activeRemaining = activeSegment ? Math.max(0, activeSegment.seconds - remainder) : 0;
+  const activeRemaining = safeElapsed >= totalSeconds ? 0 : activeSegment ? Math.max(0, activeSegment.seconds - remainder) : 0;
   const nextSegment = segments[activeSegmentIndex + 1];
+  elapsedRef.current = safeElapsed;
   const progress = totalSeconds > 0 ? safeElapsed / totalSeconds : 0;
 
   useEffect(() => {
@@ -54,6 +68,21 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
     }, 250);
     return () => clearInterval(timer);
   }, [isPaused, safeElapsed, totalSeconds]);
+
+  useEffect(() => {
+    if (safeElapsed >= totalSeconds && status !== 'completed') setStatus('completed');
+  }, [safeElapsed, status, totalSeconds]);
+
+  useEffect(() => {
+    if (isPaused) return undefined;
+    const recordSample = () => {
+      const current = metricsRef.current;
+      samplesRef.current.push({ elapsedSeconds: elapsedRef.current, power: current.power, heartRate: current.heartRate ?? 0, cadence: current.cadence, speed: current.speed });
+    };
+    recordSample();
+    const timer = setInterval(recordSample, 5000);
+    return () => clearInterval(timer);
+  }, [isPaused]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -122,19 +151,19 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
           </View>
         </View>
 
-        {(connectionMessage || status === 'background-paused' || controlError || !trainerControlSupported) && (
+        {(connectionMessage || status === 'background-paused' || status === 'completed' || controlError || !trainerControlSupported) && (
           <View accessibilityLiveRegion="polite" style={[rideStyles.feedback, (!trainerConnected || controlError || !trainerControlSupported) && rideStyles.feedbackError]}>
-            <Text style={rideStyles.feedbackTitle}>{!trainerConnected ? 'Verbindung unterbrochen' : status === 'background-paused' ? 'Fahrt pausiert' : 'Steuerung prüfen'}</Text>
-            <Text style={rideStyles.feedbackText}>{connectionMessage ?? controlError ?? (!trainerControlSupported ? 'Dieser Trainer liefert Messwerte, kann aber kein Zielwatt übernehmen.' : 'Beim App-Wechsel wurde die Fahrt sicher pausiert.')}</Text>
+            <Text style={rideStyles.feedbackTitle}>{!trainerConnected ? 'Verbindung unterbrochen' : status === 'completed' ? 'Workout abgeschlossen' : status === 'background-paused' ? 'Fahrt pausiert' : 'Steuerung prüfen'}</Text>
+            <Text style={rideStyles.feedbackText}>{connectionMessage ?? controlError ?? (!trainerControlSupported ? 'Dieser Trainer liefert Messwerte, kann aber kein Zielwatt übernehmen.' : status === 'completed' ? 'Deine Fahrt ist bereit zum Speichern.' : 'Beim App-Wechsel wurde die Fahrt sicher pausiert.')}</Text>
             {!trainerConnected && <Pressable accessibilityRole="button" onPress={() => void onReconnect()} style={rideStyles.feedbackAction}><Text style={rideStyles.feedbackActionText}>Erneut verbinden</Text></Pressable>}
             {controlError && <Pressable accessibilityRole="button" onPress={retryControl} style={rideStyles.feedbackAction}><Text style={rideStyles.feedbackActionText}>Erneut versuchen</Text></Pressable>}
           </View>
         )}
 
         <View style={rideStyles.hero}>
-          <Text style={rideStyles.segmentLabel}>{activeSegment ? `${activeSegment.type} · Intervall ${activeSegmentIndex + 1}/${segments.length}` : 'Fahrt beendet'}</Text>
+          <Text style={rideStyles.segmentLabel}>{status === 'completed' ? 'Workout abgeschlossen' : activeSegment ? `${activeSegment.type} · Intervall ${activeSegmentIndex + 1}/${segments.length}` : 'Fahrt beendet'}</Text>
           <Text accessibilityLabel={`Aktuelle Leistung ${Math.round(metrics.power)} Watt`} style={rideStyles.power}>{Math.round(metrics.power)}<Text style={rideStyles.powerUnit}> W</Text></Text>
-          <Text style={rideStyles.target}>Ziel {activeSegment?.targetWatts ?? 0} W</Text>
+          <Text style={rideStyles.target}>{status === 'completed' ? 'Alle Intervalle abgeschlossen' : `Ziel ${activeSegment?.targetWatts ?? 0} W`}</Text>
           <View style={rideStyles.timerRow}><Text style={rideStyles.timerLabel}>Noch</Text><Text style={rideStyles.timer}>{formatTime(activeRemaining)}</Text></View>
           <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }} style={rideStyles.progressTrack}><View style={[rideStyles.progressFill, { width: `${Math.round(progress * 100)}%` }]} /></View>
           <Text style={rideStyles.progressLabel}>{formatTime(safeElapsed)} von {formatTime(totalSeconds)} · {Math.round(progress * 100)} %</Text>
@@ -147,7 +176,7 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
             return <View key={segment.id} style={[rideStyles.timelineSegment, { flex: Math.max(1, segment.seconds) }, isPast && rideStyles.timelinePast, isCurrent && rideStyles.timelineCurrent]} />;
           })}
         </View>
-        <View style={rideStyles.timelineCopy}><Text style={rideStyles.timelineLabel}>{activeSegment ? activeSegment.type : 'Fahrt'}</Text><Text style={rideStyles.nextText}>{nextSegment ? `Als Nächstes: ${nextSegment.type} · ${nextSegment.targetWatts} W` : 'Letztes Intervall'}</Text></View>
+        <View style={rideStyles.timelineCopy}><Text style={rideStyles.timelineLabel}>{status === 'completed' ? 'Fertig' : activeSegment ? activeSegment.type : 'Fahrt'}</Text><Text style={rideStyles.nextText}>{status === 'completed' ? 'Fahrt speichern' : nextSegment ? `Als Nächstes: ${nextSegment.type} · ${nextSegment.targetWatts} W` : 'Letztes Intervall'}</Text></View>
 
         <View style={rideStyles.metricsCard}>
           <LiveMetric label="Herzfrequenz" value={metrics.heartRate === undefined || !heartRateConnected ? '—' : `${Math.round(metrics.heartRate)} bpm`} tone="heart" />
@@ -164,8 +193,8 @@ export function ActiveRideScreen({ title, segments, metrics, trainerConnected, h
       </ScrollView>
 
       <View style={rideStyles.actions}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel={isPaused ? 'Fahrt fortsetzen' : 'Fahrt pausieren'} accessibilityState={{ disabled: !trainerConnected && !isPaused }} disabled={!trainerConnected && !isPaused} onPress={togglePause} style={rideStyles.pauseButton}><Text style={rideStyles.pauseButtonText}>{isPaused ? 'Fortsetzen' : 'Pause'}</Text></MotionPressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Fahrt beenden" onPress={onFinish} style={rideStyles.finishButton}><Text style={rideStyles.finishButtonText}>Beenden</Text></Pressable>
+        {status !== 'completed' && <MotionPressable accessibilityRole="button" accessibilityLabel={isPaused ? 'Fahrt fortsetzen' : 'Fahrt pausieren'} accessibilityState={{ disabled: !trainerConnected && !isPaused }} disabled={!trainerConnected && !isPaused} onPress={togglePause} style={rideStyles.pauseButton}><Text style={rideStyles.pauseButtonText}>{isPaused ? 'Fortsetzen' : 'Pause'}</Text></MotionPressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel={status === 'completed' ? 'Fahrt speichern' : 'Fahrt beenden'} onPress={() => onFinish({ completed: status === 'completed' || safeElapsed >= totalSeconds, elapsedSeconds: safeElapsed, startedAt: startedAtIsoRef.current, samples: samplesRef.current })} style={rideStyles.finishButton}><Text style={rideStyles.finishButtonText}>{status === 'completed' ? 'Fahrt speichern' : 'Beenden'}</Text></Pressable>
       </View>
     </View>
   );
@@ -230,4 +259,6 @@ const rideStyles = StyleSheet.create({
   pauseButtonText: { color: colors.ink, fontSize: 16, fontWeight: '900' },
   finishButton: { minHeight: 54, minWidth: 104, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.red, paddingHorizontal: 18 },
   finishButtonText: { color: colors.red, fontSize: 15, fontWeight: '800' },
+  finishButtonCompleted: { flex: 1, borderWidth: 0, backgroundColor: colors.accent },
+  finishButtonTextCompleted: { color: colors.ink, fontWeight: '900' },
 });

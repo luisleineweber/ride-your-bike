@@ -7,7 +7,7 @@
  */
 
 export type StructuredWorkoutStep = {
-  kind: 'Warm-up' | 'Steady' | 'Cool-down';
+  kind: 'Warm-up' | 'Steady' | 'Ramp' | 'Sprint' | 'Cool-down';
   seconds: number;
   powerLow: number;
   powerHigh: number;

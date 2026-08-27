@@ -16,8 +16,29 @@ function decodeXml(text) {
 }
 
 function phasePower(phase) {
-  if (phase.type === 'Warmup' || phase.type === 'Cooldown' || phase.type === 'Ramp') return (phase.low + phase.high) / 2;
+  if (phase.low !== undefined && phase.high !== undefined) return (phase.low + phase.high) / 2;
   return phase.power;
+}
+
+function phaseStep(phase) {
+  const powerLow = Number.isFinite(phase.low) ? phase.low : phase.power;
+  const powerHigh = Number.isFinite(phase.high) ? phase.high : phase.power;
+  return {
+    kind: phase.kind,
+    seconds: phase.duration,
+    powerLow,
+    powerHigh,
+  };
+}
+
+function previewZone(step) {
+  const power = step.kind === 'Sprint' ? step.powerHigh : (step.powerLow + step.powerHigh) / 2;
+  if (power <= 0.6) return 'recovery';
+  if (power <= 0.72) return 'green';
+  if (power <= 0.88) return 'teal';
+  if (power <= 1.04) return 'yellow';
+  if (power <= 1.18) return 'orange';
+  return 'red';
 }
 
 function parseWorkout(xml, fallbackDuration) {
@@ -32,56 +53,35 @@ function parseWorkout(xml, fallbackDuration) {
       const repeat = Math.max(1, Number(data.Repeat) || 1);
       const on = Math.max(1, Number(data.OnDuration) || 1);
       const off = Math.max(1, Number(data.OffDuration) || 1);
-      phases.push({ duration: on * repeat, power: Number(data.OnPower) || 0.8 });
-      phases.push({ duration: off * repeat, power: Number(data.OffPower) || 0.55 });
-      powers.push(Number(data.OnPower) || 0.8, Number(data.OffPower) || 0.55);
+      const onPower = Number(data.OnPower) || 0.8;
+      const offPower = Number(data.OffPower) || 0.55;
+      const onKind = on <= 60 && onPower >= 1.2 ? 'Sprint' : 'Steady';
+      for (let repeatIndex = 0; repeatIndex < repeat; repeatIndex += 1) {
+        phases.push({ duration: on, power: onPower, low: onPower, high: onPower, kind: onKind });
+        phases.push({ duration: off, power: offPower, low: offPower, high: offPower, kind: 'Steady' });
+      }
+      powers.push(onPower, offPower);
       continue;
     }
     const duration = Math.max(1, Number(data.Duration) || fallbackDuration);
     const low = Number(data.PowerLow);
     const high = Number(data.PowerHigh);
     const power = Number(data.Power);
+    const steadyKind = duration <= 60 && Number.isFinite(power) && power >= 1.2 ? 'Sprint' : 'Steady';
     const phase = type === 'FreeRide'
-      ? { duration, power: 0.65 }
+      ? { duration, power: 0.65, kind: 'Steady' }
       : type === 'Warmup' || type === 'Cooldown' || type === 'Ramp'
-        ? { duration, low: Number.isFinite(low) ? low : 0.5, high: Number.isFinite(high) ? high : 0.7, power: Number.isFinite(power) ? power : 0.6, type }
-        : { duration, power: Number.isFinite(power) ? power : 0.6 };
+        ? { duration, low: Number.isFinite(low) ? low : 0.5, high: Number.isFinite(high) ? high : 0.7, power: Number.isFinite(power) ? power : 0.6, kind: type === 'Warmup' ? 'Warm-up' : type === 'Cooldown' ? 'Cool-down' : 'Ramp' }
+        : { duration, power: Number.isFinite(power) ? power : 0.6, low: Number.isFinite(power) ? power : 0.6, high: Number.isFinite(power) ? power : 0.6, kind: steadyKind };
     phases.push(phase);
     powers.push(phasePower(phase));
+    if (Number.isFinite(phase.low)) powers.push(phase.low, phase.high);
   }
 
-  if (phases.length === 0) phases.push({ duration: fallbackDuration, power: 0.65 });
+  if (phases.length === 0) phases.push({ duration: fallbackDuration, power: 0.65, kind: 'Steady' });
   const totalDuration = phases.reduce((sum, phase) => sum + phase.duration, 0);
-  const binCount = 9;
-  const bins = Array.from({ length: binCount }, () => ({ power: 0, weight: 0, peak: 0 }));
-  let cursor = 0;
-  for (const phase of phases) {
-    const start = cursor;
-    const end = cursor + phase.duration;
-    const power = phasePower(phase);
-    for (let index = 0; index < binCount; index += 1) {
-      const binStart = (index / binCount) * totalDuration;
-      const binEnd = ((index + 1) / binCount) * totalDuration;
-      const overlap = Math.max(0, Math.min(end, binEnd) - Math.max(start, binStart));
-      if (overlap > 0) {
-        bins[index].power += power * overlap;
-        bins[index].weight += overlap;
-        bins[index].peak = Math.max(bins[index].peak, ...[power, phase.low, phase.high].filter(Number.isFinite));
-      }
-    }
-    cursor = end;
-  }
-  const preview = bins.map((bin) => {
-    const average = bin.weight > 0 ? bin.power / bin.weight : 0.65;
-    const displayPower = Math.max(average, bin.peak * 0.72);
-    if (displayPower <= 0.55) return 'blue';
-    if (displayPower <= 0.72) return 'green';
-    if (displayPower <= 0.88) return 'teal';
-    if (displayPower <= 1.04) return 'yellow';
-    if (displayPower <= 1.18) return 'orange';
-    return 'red';
-  });
-  return { preview, powers };
+  const sourceSteps = phases.map(phaseStep);
+  return { preview: sourceSteps.map(previewZone), powers, sourceSteps, totalDuration };
 }
 
 function familyFor(fileName) {
@@ -90,43 +90,45 @@ function familyFor(fileName) {
   return family;
 }
 
-function getCategories(fileName, duration, maxPower) {
+function getCategories(fileName, duration, maxPower, ifValue, sourceSteps) {
   const family = familyFor(fileName);
   const categories = [];
-  if (family === 'recovery') categories.push('Recovery');
-  if (family === 'endurance' || family === 'workout') categories.push('Endurance', 'Aerobic');
-  if (family === 'z2') categories.push('Endurance', 'Aerobic', 'Zone 2');
-  if (family === 'tempo') categories.push('Tempo');
-  if (family === 'threshold') categories.push('Tempo');
-  if (family === 'sweet spot') categories.push('Sweet Spot');
-  if (family === 'over') categories.push('Over-Under', 'Sweet Spot');
-  if (family === 'vo2' || family === 'vo2max') categories.push('VO2max', 'Intervalle');
-  if (family === 'anaerobic') categories.push('Anaerobic', 'Intervalle');
-  if (family === 'neuromuscular' || family === 'sprints') categories.push('Neuromuscular', 'Intervalle');
-  if (family === 'ftp') categories.push('FTP Test');
-  if (family === 'intervals') categories.push('Intervalle');
-  if (family === 'pyramid') categories.push('Pyramid', 'Intervalle');
-  if (family === 'supra') categories.push('Intervalle', 'Tempo');
-  if (categories.length === 0) categories.push(maxPower > 1.05 ? 'Intervalle' : 'Endurance');
-  if (categories.includes('Endurance') && maxPower <= 0.72) categories.push('Zone 2');
+  const averagePower = sourceSteps.reduce((sum, step) => sum + ((step.powerLow + step.powerHigh) / 2) * step.seconds, 0) / Math.max(1, sourceSteps.reduce((sum, step) => sum + step.seconds, 0));
+  const hasSprint = sourceSteps.some((step) => step.kind === 'Sprint');
+  const hasRepeatedWork = sourceSteps.filter((step) => ((step.powerLow + step.powerHigh) / 2) >= 0.88).length >= 2;
+  const easySession = averagePower < 0.68 && ifValue < 0.75 && !hasRepeatedWork && !hasSprint;
+
+  if (hasSprint || family === 'sprints' || family === 'neuromuscular') categories.push('Neuromuscular', 'Intervalle');
+  else if (family === 'recovery' || easySession) categories.push('Recovery');
+  else if (family === 'z2' || family === 'endurance' || family === 'workout') categories.push('Endurance', 'Aerobic');
+  else if (family === 'tempo') categories.push('Tempo');
+  else if (family === 'threshold') {
+    categories.push('Threshold');
+    if (maxPower <= 0.95) categories.push('Sweet Spot');
+    if (hasRepeatedWork) categories.push('Intervalle');
+  } else if (family === 'sweet spot') categories.push('Sweet Spot', 'Intervalle');
+  else if (family === 'over') categories.push('Over-Under', 'Sweet Spot', 'Intervalle');
+  else if (family === 'vo2' || family === 'vo2max') categories.push('VO2max', 'Intervalle');
+  else if (family === 'anaerobic') categories.push('Anaerobic', 'Intervalle');
+  else if (family === 'ftp') categories.push('FTP Test');
+  else if (family === 'intervals') categories.push('Intervalle');
+  else if (family === 'pyramid') categories.push('Pyramid', 'Intervalle');
+  else if (family === 'supra') categories.push(maxPower >= 1.1 || ifValue >= 0.86 ? 'VO2max' : maxPower >= 0.88 ? 'Threshold' : 'Endurance', 'Intervalle');
+  else categories.push(maxPower > 1.05 ? 'Intervalle' : 'Endurance');
+  if (categories.includes('Endurance') && maxPower <= 0.8) categories.push('Zone 2');
   if (duration <= 30) categories.push('Quick Workouts');
   else if (duration <= 60) categories.push('Standard Workouts');
   else categories.push('Long Rides');
   return [...new Set(categories)];
 }
 
-function intensityFrom(ifValue, maxPower) {
+function intensityFrom(ifValue, maxPower, sourceSteps) {
+  if (sourceSteps.some((step) => step.kind === 'Sprint')) return 5;
   if (ifValue < 0.55) return 1;
   if (ifValue < 0.75) return 2;
   if (ifValue < 0.88) return 3;
   if (ifValue < 0.98 && maxPower < 1.3) return 4;
   return 5;
-}
-
-function zoneForPower(power) {
-  if (power <= 0.72) return 'green';
-  if (power <= 0.9) return 'blue';
-  return 'red';
 }
 
 function number(value, fallback = 0) {
@@ -144,18 +146,21 @@ const records = files.map((fileName) => {
   const maxPower = Math.max(0.6, Math.max(...powers, 0.8));
   const nameMatch = xml.match(/<name>([\s\S]*?)<\/name>/);
   const title = decodeXml(nameMatch?.[1]?.trim() || path.basename(fileName, '.zwo'));
-  const categories = getCategories(fileName, duration, maxPower);
-  const intensity = intensityFrom(number(facts.if, 0.7), maxPower);
+  const sourceSteps = parsed.sourceSteps;
+  const ifValue = number(facts.if, 0.7);
+  const categories = getCategories(fileName, duration, maxPower, ifValue, sourceSteps);
+  const intensity = intensityFrom(ifValue, maxPower, sourceSteps);
   return {
     id: `domestique-${path.basename(fileName, '.zwo').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}`,
     title,
     meta: `${duration} min - ${Math.round(minPower * 100)}-${Math.round(maxPower * 100)} % FTP - Domestique Library`,
     categories,
-    color: zoneForPower(maxPower),
+    color: intensity >= 4 ? 'red' : intensity >= 3 ? 'blue' : 'green',
     duration: `${duration} min`,
     tss: Math.round(number(facts.tss, duration * intensity) * 10) / 10,
     intensity,
     preview: parsed.preview,
+    sourceSteps,
     source: {
       author: 'Domestique Library',
       path: `workouts/${fileName}`,
