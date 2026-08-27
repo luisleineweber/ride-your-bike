@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { createElement, type ElementType } from 'react';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { structuredWorkoutDefinitions, type StructuredWorkoutStep } from '@/domain/structured-workouts';
 import { colors } from '@/theme/colors';
 import { styles } from '@/ui/app-styles';
@@ -166,17 +167,33 @@ function getPickerPreviewHeight(power: number) {
   return 8 + ((normalizedPower - 0.4) / 0.95) * 24;
 }
 
+function RampTrapezoid({ startHeight, endHeight, barHeight, fill, stroke, fallbackHeights }: { startHeight: number; endHeight: number; barHeight: number; fill: string; stroke: string; fallbackHeights: number[] }) {
+  if (Platform.OS === 'web') {
+    const Svg = 'svg' as unknown as ElementType;
+    const Polygon = 'polygon' as unknown as ElementType;
+    const startY = Math.max(0, barHeight - startHeight);
+    const endY = Math.max(0, barHeight - endHeight);
+    const points = `0,${startY} 100,${endY} 100,${barHeight} 0,${barHeight}`;
+
+    return <View pointerEvents="none" style={styles.workoutRampShape}>{createElement(Svg, { width: '100%', height: '100%', viewBox: `0 0 100 ${barHeight}`, preserveAspectRatio: 'none', focusable: false, 'aria-hidden': true }, createElement(Polygon, { points, fill, stroke, strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke', strokeLinejoin: 'round' }))}</View>;
+  }
+
+  return <View pointerEvents="none" style={styles.workoutRampPieces}>{fallbackHeights.map((height, index) => <View key={`${stroke}-${index}`} style={[styles.workoutRampPiece, { height, backgroundColor: fill }]} />)}</View>;
+}
+
 function WorkoutPreviewBar({ step, scale = 1, style, minWidth, onHoverIn, onHoverOut, onPress, accessibilityLabel }: { step: WorkoutPreviewStep; scale?: number; style: StyleProp<ViewStyle>; minWidth: number; onHoverIn?: () => void; onHoverOut?: () => void; onPress?: () => void; accessibilityLabel?: string }) {
   const isRamp = Math.abs(step.startPower - step.endPower) > 0.005;
-  const barHeight = Math.max(getPreviewHeight(step.startPower, scale), getPreviewHeight(step.endPower, scale));
+  const startHeight = getPreviewHeight(step.startPower, scale);
+  const endHeight = getPreviewHeight(step.endPower, scale);
+  const barHeight = Math.max(startHeight, endHeight);
   const rampPieceCount = Math.min(96, Math.max(12, Math.ceil(step.seconds / 5)));
-  const rampPieces = Array.from({ length: rampPieceCount }, (_, index) => {
+  const fallbackHeights = Array.from({ length: rampPieceCount }, (_, index) => {
     const progress = rampPieceCount === 1 ? 0 : index / (rampPieceCount - 1);
     const power = step.startPower + (step.endPower - step.startPower) * progress;
-    return { height: getPreviewHeight(power, scale), key: `${step.zone}-${index}` };
+    return getPreviewHeight(power, scale);
   });
 
-  return <Pressable accessibilityRole={onHoverIn || onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} onHoverIn={onHoverIn} onHoverOut={onHoverOut} onPress={onPress} style={[style, { flex: step.seconds, minWidth, height: barHeight, backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && styles.workoutRampBar]}>{isRamp ? <View pointerEvents="none" style={styles.workoutRampPieces}>{rampPieces.map((piece) => <View key={piece.key} style={[styles.workoutRampPiece, { height: piece.height, backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View> : null}</Pressable>;
+  return <Pressable accessibilityRole={onHoverIn || onPress ? 'button' : undefined} accessibilityLabel={accessibilityLabel} onHoverIn={onHoverIn} onHoverOut={onHoverOut} onPress={onPress} style={[style, { flex: step.seconds, minWidth, height: barHeight, backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && styles.workoutRampBar]}>{isRamp ? <RampTrapezoid startHeight={startHeight} endHeight={endHeight} barHeight={barHeight} fill={intervalPreviewFill[step.zone]} stroke={intervalPreviewStroke[step.zone]} fallbackHeights={fallbackHeights} /> : null}</Pressable>;
 }
 
 function getWorkoutPreviewSteps(workout: CatalogWorkout): WorkoutPreviewStep[] {
@@ -495,8 +512,9 @@ function WorkoutPickerInterval({ step }: { step: WorkoutPreviewStep }) {
     const progress = pieceCount === 1 ? 0 : index / (pieceCount - 1);
     return getPickerPreviewHeight(step.startPower + (step.endPower - step.startPower) * progress);
   });
+  const barHeight = Math.max(...heights);
 
-  return <View style={[workoutPickerStyles.resultBar, { flex: step.seconds, height: Math.max(...heights), backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && workoutPickerStyles.resultRampBar]}>{isRamp ? <View pointerEvents="none" style={workoutPickerStyles.resultRampPieces}>{heights.map((height, index) => <View key={`${step.zone}-${index}`} style={[workoutPickerStyles.resultRampPiece, { height, backgroundColor: intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }]} />)}</View> : null}</View>;
+  return <View style={[workoutPickerStyles.resultBar, { flex: step.seconds, height: barHeight, backgroundColor: isRamp ? 'transparent' : intervalPreviewFill[step.zone], borderColor: intervalPreviewStroke[step.zone] }, isRamp && workoutPickerStyles.resultRampBar]}>{isRamp ? <RampTrapezoid startHeight={heights[0]} endHeight={heights[heights.length - 1]} barHeight={barHeight} fill={intervalPreviewFill[step.zone]} stroke={intervalPreviewStroke[step.zone]} fallbackHeights={heights} /> : null}</View>;
 }
 
 function WorkoutPickerResult({ workout, onPress, isFavorite, onToggleFavorite, isRecentlyUsed }: { workout: WorkoutPickerResult; onPress: () => void; isFavorite: boolean; onToggleFavorite: () => void; isRecentlyUsed: boolean }) {
@@ -725,9 +743,7 @@ const workoutPickerStyles = StyleSheet.create({
   matchScore: { color: colors.accentDark, fontSize: 10, fontWeight: '900' },
   resultBars: { height: 32, flexDirection: 'row', alignItems: 'flex-end', gap: 2, marginTop: 2 },
   resultBar: { minWidth: 3, maxHeight: 32, borderWidth: 1, borderRadius: 2 },
-  resultRampBar: { flexDirection: 'row', alignItems: 'flex-end', overflow: 'hidden', backgroundColor: 'transparent' },
-  resultRampPieces: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', height: '100%' },
-  resultRampPiece: { flex: 1 },
+  resultRampBar: { flexDirection: 'row', alignItems: 'flex-end', overflow: 'hidden', backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
   emptyState: { gap: 3, padding: 12, borderRadius: 12, backgroundColor: colors.card },
   emptyTitle: { color: colors.ink, fontSize: 12, fontWeight: '900' },
   emptyText: { color: colors.muted, fontSize: 11, lineHeight: 15 },
