@@ -1,7 +1,7 @@
 const stravaStorageKey = 'ride-your-bike:strava';
 const stravaStateKey = 'ride-your-bike:strava-oauth-state';
 
-declare const process: { env?: { EXPO_PUBLIC_STRAVA_CLIENT_ID?: string; EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL?: string } };
+declare const process: { env: { EXPO_PUBLIC_STRAVA_CLIENT_ID?: string; EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL?: string } };
 
 type StravaToken = {
   accessToken: string;
@@ -10,23 +10,12 @@ type StravaToken = {
   athleteName?: string;
 };
 
-function getPublicEnv(name: string) {
-  try {
-    const env = typeof process !== 'undefined' ? process.env : undefined;
-    if (name === 'EXPO_PUBLIC_STRAVA_CLIENT_ID') return env?.EXPO_PUBLIC_STRAVA_CLIENT_ID;
-    if (name === 'EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL') return env?.EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL;
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export function getStravaClientId() {
-  return getPublicEnv('EXPO_PUBLIC_STRAVA_CLIENT_ID') ?? '';
+  return process.env.EXPO_PUBLIC_STRAVA_CLIENT_ID ?? '';
 }
 
 export function getStravaTokenExchangeUrl() {
-  return getPublicEnv('EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL') ?? '';
+  return process.env.EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL ?? '';
 }
 
 export function loadStravaToken(): StravaToken | undefined {

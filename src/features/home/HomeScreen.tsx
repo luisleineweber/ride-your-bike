@@ -1,129 +1,133 @@
-import { createElement, useEffect, useRef, type ElementType, type ReactNode } from 'react';
-import { Platform, Text, View } from 'react-native';
-import type { TrainerMetrics } from '@/domain/trainer';
-import { colors } from '@/theme/colors';
-import { styles } from '@/ui/app-styles';
-import { MotionPressable } from '@/ui/MotionPressable';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-export function HomeScreen({ isWide, isDesktop, isCompact, metrics, targetWatts, onOpenDevices, onOpenPlan, onOpenPowerInput, onTargetChange, onOpenWorkoutCollection, trainerConnected, heartRateConnected }: { isWide: boolean; isDesktop: boolean; isCompact: boolean; metrics: TrainerMetrics; targetWatts: number; onOpenDevices: () => void; onOpenPlan: () => void; onOpenPowerInput: (value: number) => void; onTargetChange: (delta: number) => void; onOpenWorkoutCollection: (collection: 'structured' | 'heartRate') => void; trainerConnected: boolean; heartRateConnected: boolean }) {
-  const trainerStatus = trainerConnected ? 'Trainer verbunden' : 'Trainer getrennt';
-  const heartRateStatus = heartRateConnected ? 'Herzfrequenzband verbunden' : 'Herzfrequenzband getrennt';
-  if (isDesktop) return <DesktopHomeLayout metrics={metrics} targetWatts={targetWatts} onOpenDevices={onOpenDevices} onOpenPlan={onOpenPlan} onOpenPowerInput={onOpenPowerInput} onTargetChange={onTargetChange} onOpenWorkoutCollection={onOpenWorkoutCollection} trainerConnected={trainerConnected} heartRateConnected={heartRateConnected} />;
-  return <>
-    <View style={[styles.topIntro, isWide && styles.topIntroWide]}>
-      <View style={styles.headerRow}>
-        <View style={styles.wordmark}><Text style={[styles.wordmarkLine, isWide && styles.wordmarkLineWide]}>RIDE <Text style={styles.wordmarkAccent}>YOUR BIKE</Text></Text></View>
-        {isWide ? <View style={styles.connectionChips}><DeviceStatusChip icon="⌁" label="Trainer" connected={trainerConnected} onPress={onOpenDevices} /><DeviceStatusChip icon="♡" label="HF-Band" connected={heartRateConnected} onPress={onOpenDevices} /></View> : <MotionPressable accessibilityRole="button" accessibilityLabel={`${trainerStatus}. ${heartRateStatus}. Geräte öffnen`} onPress={onOpenDevices} style={styles.bikeButton}><ConnectionBikeGlyph compact /><View style={[styles.connectionDot, (!trainerConnected || !heartRateConnected) && styles.connectionDotWarning]} /><View style={styles.bikeButtonCopy}><Text style={styles.bikeButtonLabel}>{trainerConnected ? 'Trainer verbunden' : 'Trainer getrennt'}</Text><Text style={styles.bikeButtonHint}>{heartRateConnected ? 'HF-Band verbunden' : 'HF-Band getrennt'}</Text></View></MotionPressable>}
-      </View>
-      <View style={styles.welcomeRow}><View style={styles.welcomeCopy}><Text style={[styles.greeting, isWide && styles.greetingWide]}>Guten Abend, Luis</Text><Text style={[styles.pageTitle, isWide && styles.pageTitleWide]}>Bereit für die nächste Runde?</Text></View></View>
-    </View>
+import { clampFreeWatts } from '@/domain/ride-engine';
+import { getTrainingLoad, recommendWorkout, startOfWeek, sumRides } from '@/domain/training-load';
+import { focusLabels } from '@/domain/workout';
+import { getPowerZone } from '@/domain/zones';
+import { DeviceStatusButton } from '@/features/devices/DevicesSheet';
+import { StartButton } from '@/features/ride/StartButton';
+import { toPlan } from '@/features/workouts/to-plan';
+import { useApp, useDevices } from '@/state/app-context';
+import { colors, zoneColors } from '@/theme/colors';
+import { WorkoutProfile } from '@/ui/charts';
+import { formatDistance, formatDuration } from '@/ui/format';
+import { Button, Chip, Difficulty, Notice, SectionTitle, Stat, Stepper } from '@/ui/kit';
+import { layout, useIsWide } from '@/ui/layout';
 
-    <View style={[styles.targetCard, isCompact && styles.targetCardCompact, isWide && styles.targetCardWide, isDesktop && styles.targetCardDesktop]}>
-      <View style={[styles.targetPanel, isCompact && styles.targetPanelCompact, isWide && styles.targetPanelWide, isDesktop && styles.targetPanelDesktop]}>
-        <View pointerEvents="none" style={styles.targetPanelStructure}><View style={styles.targetStructureRing} /><View style={styles.targetStructureLineTop} /><View style={styles.targetStructureLineBottom} /><View style={styles.targetStructureRail} /></View>
-        <View style={styles.sectionLabelRow}><Text style={styles.sectionLabel}>AKTUELLES ZIEL</Text><Text style={styles.targetPulse}>●</Text></View>
-        <MotionPressable accessibilityRole="button" accessibilityLabel={`Zielwatt ${targetWatts} Watt eingeben`} accessibilityHint="Öffnet die Zahleneingabe" onPress={() => onOpenPowerInput(targetWatts)} style={styles.targetValueButton}><View style={styles.targetValueRow}><Text style={[styles.targetValue, isCompact && styles.targetValueCompact, isWide && styles.targetValueWide]}>{targetWatts}</Text><Text style={[styles.targetValueUnit, isCompact && styles.targetValueUnitCompact, isWide && styles.targetValueUnitWide]}>W</Text></View><Text style={styles.targetCurrent}>{trainerConnected ? `Aktuell: ${Math.round(metrics.power)} W` : 'Aktuell: nicht verfügbar'}</Text></MotionPressable>
-        <View style={[styles.targetStepper, isCompact && styles.targetStepperCompact, isWide && styles.targetStepperWide]}><PowerStepButton delta={-5} label="Zielwatt um 5 verringern" onTargetChange={onTargetChange} style={[styles.stepperButton, isCompact && styles.stepperButtonCompact, isWide && styles.stepperButtonWide]}><Text style={[styles.stepperText, isWide && styles.stepperTextWide]}>−</Text></PowerStepButton><View style={[styles.stepperDivider, isWide && styles.stepperDividerWide]} /><PowerStepButton delta={5} label="Zielwatt um 5 erhöhen" onTargetChange={onTargetChange} style={[styles.stepperButton, isCompact && styles.stepperButtonCompact, isWide && styles.stepperButtonWide]}><Text style={[styles.stepperText, isWide && styles.stepperTextWide]}>＋</Text></PowerStepButton></View>
-      </View>
-      <MotionPressable accessibilityRole="button" accessibilityLabel="Freie Fahrt öffnen" onPress={() => onOpenPlan()} style={[styles.planButton, isWide && styles.planButtonWide, isCompact && styles.planButtonCompact, isDesktop && styles.planButtonDesktop]}><View style={styles.planButtonContent}><Text style={[styles.planButtonIcon, isWide && styles.planButtonIconWide]}>⌁</Text><Text style={[styles.planButtonTitle, isWide && styles.planButtonTitleWide]}>Freie{`\n`}Fahrt</Text><Text style={[styles.planButtonArrow, isWide && styles.planButtonArrowWide]}>→</Text></View></MotionPressable>
-    </View>
+const timeOptions = [30, 45, 60, 90];
 
-    <View style={[styles.metricsGrid, isWide && styles.metricsGridWide]}><MetricCard icon="↻" label="Kadenz" value={trainerConnected ? String(metrics.cadence) : '—'} unit={trainerConnected ? 'rpm' : 'nicht verfügbar'} tone="blue" wide={isWide} unavailable={!trainerConnected} unavailableReason="Trainer getrennt" /><MetricCard icon="◌" label="Speed" value={trainerConnected ? metrics.speed.toFixed(1) : '—'} unit={trainerConnected ? 'km/h' : 'nicht verfügbar'} tone="green" wide={isWide} unavailable={!trainerConnected} unavailableReason="Trainer getrennt" /><MetricCard icon="♥" label="Herzfrequenz" value={heartRateConnected && metrics.heartRate !== undefined ? String(metrics.heartRate) : '—'} unit={heartRateConnected ? 'bpm' : 'nicht verfügbar'} tone="red" wide={isWide} unavailable={!heartRateConnected} unavailableReason="Herzfrequenzband getrennt" /></View>
-
-    <View style={[styles.workoutSection, isWide && styles.workoutSectionWide]}><View style={styles.sectionHeadingRow}><Text style={[styles.sectionTitle, isWide && styles.sectionTitleWide]}>Workout auswählen</Text><MotionPressable accessibilityRole="button" accessibilityLabel="Alle Workouts anzeigen" onPress={() => onOpenWorkoutCollection('structured')} style={styles.sectionLinkButton}><Text style={[styles.sectionLink, isWide && styles.sectionLinkWide]}>Alle anzeigen</Text></MotionPressable></View><View style={[styles.workoutChoices, isDesktop && styles.workoutChoicesDesktop]}><WorkoutChoice icon="▥" title="Nach Struktur" subtitle="Intervalle und Ziele" tone="blue" wide={isWide} onPress={() => onOpenWorkoutCollection('structured')} /><WorkoutChoice icon="♥" title="Nach Herzfrequenz" subtitle="Training nach Bereich" tone="red" wide={isWide} onPress={() => onOpenWorkoutCollection('heartRate')} /></View></View>
-  </>;
+function greeting(hour: number) {
+  if (hour < 5) return 'Gute Nacht';
+  if (hour < 11) return 'Guten Morgen';
+  return hour < 18 ? 'Guten Tag' : 'Guten Abend';
 }
 
-function DesktopHomeLayout({ metrics, targetWatts, onOpenDevices, onOpenPlan, onOpenPowerInput, onTargetChange, onOpenWorkoutCollection, trainerConnected, heartRateConnected }: { metrics: TrainerMetrics; targetWatts: number; onOpenDevices: () => void; onOpenPlan: () => void; onOpenPowerInput: (value: number) => void; onTargetChange: (delta: number) => void; onOpenWorkoutCollection: (collection: 'structured' | 'heartRate') => void; trainerConnected: boolean; heartRateConnected: boolean }) {
-  return <View style={styles.desktopHomeDashboard}>
-    <View style={styles.desktopHomeHeader}>
-      <View style={styles.desktopHomeHeaderCopy}>
-        <Text style={styles.desktopHomeGreeting}>Guten Abend, Luis</Text>
-        <Text style={styles.desktopHomeTitle}>Bereit für die nächste Runde?</Text>
+export function HomeScreen() {
+  const { data, navigate } = useApp();
+  const isWide = useIsWide();
+  return <ScrollView style={layout.fill} contentContainerStyle={layout.page}>
+    <View style={home.header}>
+      <View style={layout.grow}>
+        {isWide ? null : <Text style={layout.muted}>{greeting(new Date().getHours())}</Text>}
+        <Text accessibilityRole="header" aria-level={1} style={isWide ? home.greeting : home.wordmark}>{isWide ? greeting(new Date().getHours()) : 'Ride Your Bike'}</Text>
       </View>
-      <View style={styles.connectionChips}>
-        <DeviceStatusChip icon="⌁" label="Trainer" connected={trainerConnected} onPress={onOpenDevices} />
-        <DeviceStatusChip icon="♡" label="HF-Band" connected={heartRateConnected} onPress={onOpenDevices} />
-      </View>
+      <DeviceStatusButton />
     </View>
-
-    <View style={styles.desktopHomeGrid}>
-      <View style={styles.desktopHomePrimary}>
-        <View style={[styles.targetCard, styles.desktopDashboardTargetCard]}>
-          <View style={[styles.targetPanel, styles.targetPanelWide, styles.desktopDashboardTargetPanel]}>
-            <View pointerEvents="none" style={styles.targetPanelStructure}><View style={styles.targetStructureRing} /><View style={styles.targetStructureLineTop} /><View style={styles.targetStructureLineBottom} /><View style={styles.targetStructureRail} /></View>
-            <View style={styles.sectionLabelRow}><Text style={styles.sectionLabel}>AKTUELLES ZIEL</Text><Text style={styles.targetPulse}>●</Text></View>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={`Zielwatt ${targetWatts} Watt eingeben`} accessibilityHint="Öffnet die Zahleneingabe" onPress={() => onOpenPowerInput(targetWatts)} style={styles.targetValueButton}><View style={styles.targetValueRow}><Text style={styles.targetValueWide}>{targetWatts}</Text><Text style={styles.targetValueUnitWide}>W</Text></View><Text style={styles.targetCurrent}>{trainerConnected ? `Aktuell: ${Math.round(metrics.power)} W` : 'Aktuell: nicht verfügbar'}</Text></MotionPressable>
-            <View style={[styles.targetStepper, styles.targetStepperWide, styles.desktopDashboardTargetStepper]}><PowerStepButton delta={-5} label="Zielwatt um 5 verringern" onTargetChange={onTargetChange} style={[styles.stepperButton, styles.stepperButtonWide]}><Text style={[styles.stepperText, styles.stepperTextWide]}>−</Text></PowerStepButton><View style={[styles.stepperDivider, styles.stepperDividerWide]} /><PowerStepButton delta={5} label="Zielwatt um 5 erhöhen" onTargetChange={onTargetChange} style={[styles.stepperButton, styles.stepperButtonWide]}><Text style={[styles.stepperText, styles.stepperTextWide]}>＋</Text></PowerStepButton></View>
-          </View>
-          <MotionPressable accessibilityRole="button" accessibilityLabel="Freie Fahrt öffnen" onPress={onOpenPlan} style={[styles.planButton, styles.planButtonWide, styles.desktopDashboardPlanButton]}><View style={styles.planButtonContent}><Text style={[styles.planButtonIcon, styles.planButtonIconWide]}>⌁</Text><Text style={[styles.planButtonTitle, styles.planButtonTitleWide]}>Freie{`\n`}Fahrt</Text><Text style={[styles.planButtonArrow, styles.planButtonArrowWide]}>→</Text></View></MotionPressable>
-        </View>
-
-        <View style={[styles.metricsGrid, styles.metricsGridWide, styles.desktopDashboardMetrics]}>
-          <MetricCard icon="↻" label="Kadenz" value={trainerConnected ? String(metrics.cadence) : '—'} unit={trainerConnected ? 'rpm' : 'nicht verfügbar'} tone="blue" wide dashboard unavailable={!trainerConnected} unavailableReason="Trainer getrennt" />
-          <MetricCard icon="◌" label="Speed" value={trainerConnected ? metrics.speed.toFixed(1) : '—'} unit={trainerConnected ? 'km/h' : 'nicht verfügbar'} tone="green" wide dashboard unavailable={!trainerConnected} unavailableReason="Trainer getrennt" />
-          <MetricCard icon="♥" label="Herzfrequenz" value={heartRateConnected && metrics.heartRate !== undefined ? String(metrics.heartRate) : '—'} unit={heartRateConnected ? 'bpm' : 'nicht verfügbar'} tone="red" wide dashboard unavailable={!heartRateConnected} unavailableReason="Herzfrequenzband getrennt" />
-        </View>
-      </View>
-
-      <View style={styles.desktopHomeSecondary}>
-        <View style={styles.desktopHomeSecondaryHeader}><Text style={styles.desktopHomeSecondaryTitle}>Workouts</Text><MotionPressable accessibilityRole="button" accessibilityLabel="Alle Workouts anzeigen" onPress={() => onOpenWorkoutCollection('structured')}><Text style={styles.desktopHomeSecondaryLink}>Alle anzeigen</Text></MotionPressable></View>
-        <View style={styles.desktopDashboardWorkoutChoices}>
-          <WorkoutChoice icon="▥" title="Nach Struktur" subtitle="Intervalle und Ziele" tone="blue" wide onPress={() => onOpenWorkoutCollection('structured')} />
-          <WorkoutChoice icon="♥" title="Nach Herzfrequenz" subtitle="Training nach Bereich" tone="red" wide onPress={() => onOpenWorkoutCollection('heartRate')} />
-        </View>
-      </View>
+    {data.isSetUp ? null : <Notice action={<Button label="Werte eintragen" variant="secondary" onPress={() => navigate('settings')} />}>
+      {`Die App rechnet mit ${data.settings.ftp} W FTP. Trag deine Werte ein, damit die Ziele zu dir passen.`}
+    </Notice>}
+    <LiveValues />
+    <TodayCard />
+    <View style={isWide ? home.columns : home.stack}>
+      <View style={isWide && home.column}><FreeRideCard /></View>
+      <View style={isWide && home.column}><WeekCard /></View>
     </View>
+  </ScrollView>;
+}
+
+function LiveValues() {
+  const { trainer, metrics } = useDevices();
+  if (trainer.status !== 'connected') return null;
+  return <View style={layout.stats}>
+    <Stat label="Leistung" value={String(metrics.power)} unit="W" />
+    <Stat label="Trittfrequenz" value={String(Math.round(metrics.cadence))} unit="rpm" color={colors.blue} />
+    <Stat label="Puls" value={metrics.heartRate ? String(metrics.heartRate) : '–'} unit="bpm" color={colors.red} />
   </View>;
 }
 
-function DeviceStatusChip({ icon, label, connected, onPress }: { icon: string; label: string; connected: boolean; onPress: () => void }) {
-  return <MotionPressable accessibilityRole="button" accessibilityLabel={`${label} ${connected ? 'verbunden' : 'getrennt'}`} onPress={onPress} style={styles.connectionChip}><Text style={styles.connectionChipIcon}>{icon}</Text><View style={[styles.connectionChipDot, !connected && styles.connectionChipDotWarning]} /><View style={styles.connectionChipCopy}><Text style={styles.connectionChipLabel}>{label}</Text><Text style={styles.connectionChipStatus}>{connected ? 'Verbunden' : 'Getrennt'}</Text></View><Text style={styles.connectionChipCheck}>{connected ? '✓' : '!'}</Text></MotionPressable>;
+function TodayCard() {
+  const { data, navigate } = useApp();
+  const [minutes, setMinutes] = useState(45);
+  const [variant, setVariant] = useState(0);
+  const suggestion = useMemo(() => recommendWorkout(data.workouts, data.rides, minutes, variant), [data.workouts, data.rides, minutes, variant]);
+  if (!suggestion) return null;
+  const { workout, reason } = suggestion;
+  return <View style={layout.card}>
+    <View style={{ gap: 4 }}>
+      <SectionTitle>Heute empfohlen</SectionTitle>
+      <Text style={layout.muted}>{reason}</Text>
+    </View>
+    <View accessibilityRole="toolbar" accessibilityLabel="Verfügbare Zeit" style={layout.wrap}>
+      {timeOptions.map((option) => <Chip key={option} label={`${option} min`} selected={option === minutes} onPress={() => { setMinutes(option); setVariant(0); }} />)}
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${workout.title}, Details öffnen`} onPress={() => navigate('workout', workout.id)} style={({ pressed }) => [{ gap: 10 }, pressed && { opacity: 0.7 }]}>
+      <Text style={home.workoutTitle}>{workout.title}</Text>
+      <WorkoutProfile steps={workout.steps} height={110} label={`Leistungsprofil: ${workout.summary}`} ftpLine />
+      <View style={layout.wrap}>
+        <Text style={layout.number}>{formatDuration(workout.seconds)} · {workout.tss} TSS · {focusLabels[workout.focus]}</Text>
+        <Difficulty value={workout.difficulty} />
+      </View>
+    </Pressable>
+    <StartButton plan={toPlan(workout)} label="Workout starten" />
+    <Button label="Anderer Vorschlag" icon="shuffle" variant="quiet" onPress={() => setVariant((current) => current + 1)} />
+  </View>;
 }
 
-function MetricCard({ icon, label, value, unit, tone, wide = false, dashboard = false, unavailable = false, unavailableReason }: { icon: string; label: string; value: string; unit: string; tone: 'blue' | 'green' | 'red'; wide?: boolean; dashboard?: boolean; unavailable?: boolean; unavailableReason?: string }) {
-  return <View accessibilityRole="image" accessibilityLabel={`${label}: ${unavailable ? `nicht verfügbar, ${unavailableReason ?? 'Verbindung getrennt'}` : `${value} ${unit}`}`} style={[styles.metricCard, wide && styles.metricCardWide, dashboard && styles.metricCardDashboard, unavailable && styles.metricCardUnavailable]}><View style={styles.metricLabelRow}><Text style={[styles.metricIcon, wide && styles.metricIconWide, dashboard && styles.metricIconDashboard, styles[`metric${tone}` as 'metricblue']]}>{icon}</Text><Text numberOfLines={1} style={[styles.metricLabel, wide && styles.metricLabelWide, dashboard && styles.metricLabelDashboard, styles[`metric${tone}` as 'metricblue']]}>{label}</Text></View><Text style={[styles.metricValue, wide && styles.metricValueWide, dashboard && styles.metricValueDashboard, unavailable && styles.metricValueUnavailable]}>{value}</Text><Text style={[styles.metricUnit, wide && styles.metricUnitWide, dashboard && styles.metricUnitDashboard, unavailable && styles.metricUnitUnavailable]}>{unit}</Text>{unavailable ? <Text style={styles.metricUnavailableHint}>Warten auf Verbindung</Text> : null}</View>;
+function FreeRideCard() {
+  const { data } = useApp();
+  const { ftp } = data.settings;
+  const [chosen, setChosen] = useState<number | null>(null);
+  const watts = chosen ?? clampFreeWatts(Math.round((ftp * 0.6) / 5) * 5);
+  const zone = getPowerZone(watts / ftp);
+  return <View style={layout.card}>
+    <SectionTitle>Freie Fahrt</SectionTitle>
+    <Stepper label="Zielleistung" value={String(watts)} unit="W" large onStep={(direction) => setChosen((current) => clampFreeWatts((current ?? watts) + direction * 5))} />
+    <View style={home.zone}><View style={[home.zoneDot, { backgroundColor: zoneColors[zone.id - 1] }]} /><Text style={layout.muted}>Zone {zone.id}, {zone.name} · {Math.round((watts / ftp) * 100)} % FTP</Text></View>
+    <StartButton plan={{ kind: 'free', title: 'Freie Fahrt' }} manualWatts={watts} label="Freie Fahrt starten" variant="secondary" />
+  </View>;
 }
 
-function PowerStepButton({ delta, label, onTargetChange, style, children }: { delta: number; label: string; onTargetChange: (delta: number) => void; style: object; children: ReactNode }) {
-  const repeatTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const repeatInterval = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-
-  const stopRepeating = () => {
-    if (repeatTimer.current) clearTimeout(repeatTimer.current);
-    if (repeatInterval.current) clearInterval(repeatInterval.current);
-    repeatTimer.current = undefined;
-    repeatInterval.current = undefined;
-  };
-
-  const startRepeating = () => {
-    stopRepeating();
-    onTargetChange(delta);
-    repeatTimer.current = setTimeout(() => {
-      onTargetChange(delta);
-      repeatInterval.current = setInterval(() => onTargetChange(delta), 90);
-    }, 350);
-  };
-
-  useEffect(() => stopRepeating, []);
-
-  return <MotionPressable accessibilityRole="button" accessibilityLabel={label} onPressIn={startRepeating} onPressOut={stopRepeating} style={style}>{children}</MotionPressable>;
+function WeekCard() {
+  const { data, navigate } = useApp();
+  const week = useMemo(() => {
+    const start = startOfWeek(new Date());
+    return sumRides(data.rides.filter((ride) => new Date(ride.startedAt) >= start));
+  }, [data.rides]);
+  const load = useMemo(() => getTrainingLoad(data.rides), [data.rides]);
+  const distance = formatDistance(week.distanceKm, data.settings.distanceUnit);
+  return <View style={layout.card}>
+    <SectionTitle>Diese Woche</SectionTitle>
+    {week.rides ? <View style={layout.stats}>
+      <Stat label="Zeit" value={formatDuration(week.seconds)} />
+      <Stat label="Fahrten" value={String(week.rides)} />
+      <Stat label="Belastung" value={String(week.tss)} unit="TSS" />
+      <Stat label="Strecke" value={distance.value} unit={distance.unit} />
+      {load.reliable ? <Stat label="Form" value={load.form > 0 ? `+${load.form}` : String(load.form)} /> : null}
+    </View> : <Text style={layout.body}>Noch keine Fahrt in dieser Woche.</Text>}
+    {data.rides.length ? <Button label="Zum Verlauf" variant="quiet" onPress={() => navigate('history')} style={home.link} /> : null}
+  </View>;
 }
 
-function BikeGlyph({ compact = false }: { compact?: boolean }) {
-  const glyph = <View style={[styles.bikeGlyph, compact && styles.bikeGlyphCompact]}><View style={[styles.bikeWheel, styles.bikeWheelLeft]} /><View style={[styles.bikeWheel, styles.bikeWheelRight]} /><View style={styles.bikeFrameBottom} /><View style={styles.bikeFrameTop} /><View style={styles.bikeFrameStem} /><View style={styles.bikeHandle} /><View style={styles.bikeSeat} /></View>;
-  return compact ? <View style={styles.compactBikeWrap}>{glyph}</View> : glyph;
-}
-
-function ConnectionBikeGlyph({ compact = false }: { compact?: boolean }) {
-  if (Platform.OS !== 'web') return <BikeGlyph compact={compact} />;
-  const SvgElement = 'svg' as unknown as ElementType;
-  const SvgShape = 'circle' as unknown as ElementType;
-  const SvgPath = 'path' as unknown as ElementType;
-  const glyph = <View style={[styles.bikeGlyph, compact && styles.bikeGlyphCompact]}>{createElement(SvgElement, { width: 58, height: 58, viewBox: '0 0 64 64', fill: 'none', 'aria-hidden': true }, createElement(SvgShape, { cx: 19, cy: 43, r: 9, stroke: colors.ink, strokeWidth: 2.5 }), createElement(SvgShape, { cx: 47, cy: 43, r: 9, stroke: colors.ink, strokeWidth: 2.5 }), createElement(SvgPath, { d: 'M19 43 29 24l9 19M19 43h19M29 24l8 1 10 18M29 24l-4-4M25 20h-5M47 43l3-18 5-3M50 25l5 0', stroke: colors.ink, strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))}</View>;
-  return compact ? <View style={styles.compactBikeWrap}>{glyph}</View> : glyph;
-}
-
-function WorkoutChoice({ icon, title, subtitle, tone, wide = false, onPress }: { icon: string; title: string; subtitle: string; tone: 'blue' | 'red'; wide?: boolean; onPress: () => void }) {
-  return <MotionPressable accessibilityRole="button" accessibilityLabel={`${title}, ${subtitle}`} onPress={onPress} style={[styles.workoutChoice, wide && styles.workoutChoiceWide]}><View style={[styles.workoutChoiceIcon, wide && styles.workoutChoiceIconWide, tone === 'blue' ? styles.workoutChoiceIconBlue : styles.workoutChoiceIconRed]}><Text style={[styles.workoutChoiceIconText, wide && styles.workoutChoiceIconTextWide, tone === 'blue' ? styles.metricblue : styles.metricred]}>{icon}</Text></View><View style={[styles.workoutChoiceCopy, wide && styles.workoutChoiceCopyWide]}><Text style={[styles.workoutChoiceTitle, wide && styles.workoutChoiceTitleWide]}>{title}</Text><Text style={[styles.workoutChoiceSubtitle, wide && styles.workoutChoiceSubtitleWide]}>{subtitle}</Text></View><Text style={[styles.chevron, wide && styles.chevronWide]}>›</Text></MotionPressable>;
-}
+const home = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  wordmark: { color: colors.ink, fontSize: 24, lineHeight: 30, fontStyle: 'italic', fontWeight: '900', letterSpacing: -0.8 },
+  greeting: { color: colors.ink, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.5 },
+  workoutTitle: { color: colors.ink, fontSize: 24, lineHeight: 30, fontWeight: '800', letterSpacing: -0.4 },
+  columns: { flexDirection: 'row', gap: 24 },
+  stack: { gap: 24 },
+  column: { flexGrow: 1, flexBasis: 0 },
+  zone: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  zoneDot: { width: 12, height: 12, borderRadius: 4 },
+  link: { alignSelf: 'flex-start', marginLeft: -12 },
+});

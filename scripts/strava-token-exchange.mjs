@@ -66,6 +66,6 @@ const server = http.createServer(async (request, response) => {
   }
 });
 
-server.listen(port, () => {
-  console.log(`Strava token exchange listening on http://localhost:${port}/token`);
+server.listen(port, '127.0.0.1', () => {
+  console.log(`Strava token exchange listening on http://127.0.0.1:${port}/token`);
 });

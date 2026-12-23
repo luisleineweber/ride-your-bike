@@ -6,16 +6,16 @@ Ride Your Bike ist eine mobile-first Expo-/TypeScript-App für Indoor-Cycling. S
 
 ## Aktuelle Funktionen
 
-- Home-Dashboard mit Leistung, Kadenz, Geschwindigkeit und Herzfrequenz
-- Zielwatt-Anpassung per +/- und über eine Intervallplanung
-- echte Web-Bluetooth-Verbindung für FTMS-Trainer und Herzfrequenzsensoren
-- Geräteansicht für Trainer und Herzfrequenzband
-- Workout-Katalog mit strukturierten Kategorien und Herzfrequenz-Workouts
-- Kategorieansicht mit Dauer, Intensität, TSS und Intervallvorschau
-- Verlauf als vorbereitete Trainingsansicht
-- persönliche FTP- und Maximalpuls-Werte mit lokaler Speicherung im Browser
-- responsive Oberfläche für Smartphone und Desktop-Web
-- pausierbarer Workout-Player mit Abschluss und Verlaufseintrag
+- Tagesempfehlung nach verfügbarer Zeit, letzten Fahrten und Trainingsbelastung
+- 306 Workouts mit Suche, Filtern, Favoriten und `.zwo`-Import
+- Routen mit simulierter Steigung und berechnetem Tempo
+- Programme nach Herzfrequenz: Die App regelt die Leistung auf den Zielpuls
+- freie Fahrt mit einstellbaren Zielwatt
+- FTMS-Trainer (ERG und Steigung) und Pulsgurt über Web Bluetooth, mit automatischer Wiederverbindung
+- Pause, Überspringen und Intensität während der Fahrt; Tasten: Leertaste, →, ↑, ↓
+- Wiederherstellung einer unterbrochenen Fahrt nach Absturz oder Neuladen
+- Verlauf mit Kurven, Abschnitten, Bestwerten, FTP-Vorschlag, Fitness und Form
+- Export einzelner Fahrten als TCX und aller Daten als JSON
 
 ## Voraussetzungen
 
@@ -37,10 +37,33 @@ Web-Version starten:
 npm run web
 ```
 
+### Private access from another device
+
+Use the same Tailscale HTTPS URL on the PC and the other device. Build the web app and serve the static files on loopback.
+
+```powershell
+npx expo export --platform web --output-dir dist/taillink
+py -m http.server 8081 --bind 127.0.0.1 --directory dist/taillink
+```
+
+After the tailnet administrator enables Tailscale Serve, run this command in a second terminal.
+
+```powershell
+tailscale serve --bg --https=8443 http://127.0.0.1:8081
+```
+
+For Strava, register the Serve hostname as the Strava callback domain. Set `EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL=/token` in `.env.local` and export the web app again. Set `STRAVA_WEB_ORIGIN` to the full HTTPS origin that Serve prints, including port `8443` and without a trailing slash. Start the token server with the server-side credentials in the Strava section below. Then add the token route.
+
+```powershell
+tailscale serve --bg --https=8443 --set-path=/token http://127.0.0.1:8787/token
+```
+
+Sign in on each device from the same HTTPS URL.
+
 ### Strava im Web
 
 Strava benötigt eine registrierte Anwendung und einen serverseitigen Token-Tausch.
-Kopiere `.env.example` nach `.env` und setze die Web-Variablen.
+Kopiere `.env.example` nach `.env.local` und setze die Web-Variablen.
 
 Starte den lokalen Token-Proxy mit den Server-Variablen:
 
@@ -51,7 +74,7 @@ $env:STRAVA_WEB_ORIGIN="http://localhost:8081"
 npm run strava:server
 ```
 
-Setze danach `EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL=http://localhost:8787/token`.
+Setze danach `EXPO_PUBLIC_STRAVA_TOKEN_EXCHANGE_URL=http://127.0.0.1:8787/token`.
 Das Strava-Secret bleibt im Proxy und wird nicht in den Web-Bundle geschrieben.
 
 Der Client verarbeitet den OAuth-Callback. Der Client-Secret bleibt auf dem Server.
@@ -75,21 +98,29 @@ npm run ios
 TypeScript ohne Ausgabe prüfen:
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
 ```
 
-Die Expo-Plattformen können über die jeweiligen Befehle oben gestartet und manuell geprüft werden. Das Projekt enthält aktuell keinen separaten Lint- oder Test-Script-Eintrag.
+Fahrtlogik, Speicherung und Trainersteuerung testen (braucht Node.js 22.18 oder neuer):
+
+```bash
+npm test
+```
 
 ## Architektur
 
 Die App trennt plattformunabhängige Domänenlogik von den Trainer-Adaptern:
 
 ```text
-App.tsx                  Screens und UI-Komponenten
-src/domain/              Trainer-, Workout- und Zeitlogik
-src/trainers/            Web-Bluetooth-Adapter
-src/profile/             FTP-/Herzfrequenzprofil und Speicherung
+App.tsx                  Navigation und Zusammenbau
+src/domain/              Fahrt, Workouts, Kennzahlen, Empfehlung (ohne UI, getestet)
+src/trainers/            Bluetooth-Verbindung und FTMS-Steuerung
+src/state/               React-Hooks für Fahrt, Daten, Routen und Strava
+src/features/            Bildschirme nach Bereich
+src/ui/                  Bausteine, Diagramme und Dialoge
+src/profile/             Einstellungen und Speicherung
 src/theme/               Farb- und Design-Tokens
+tests/                   Tests für Fahrtlogik, Speicherung und Trainersteuerung
 assets/                  App-Icons und Splash-Assets
 ```
 
@@ -97,11 +128,8 @@ Der Web-Bluetooth-Adapter verbindet FTMS-Trainer und Herzfrequenzsensoren, ohne 
 
 ## Roadmap
 
-- `.zwo`-Import und vollständiger Workout-Player
-- persistente Aufzeichnung abgeschlossener Workouts und echte Historie
-- Web-Bluetooth-/FTMS-Adapter für Chrome/Edge unter Windows
-- Steuerung von Zielwatt und Resistance, abhängig von den Fähigkeiten des Trainers
-- später ein nativer BLE-Adapter für Expo Development Builds
+- automatischer Strava-Upload (bisher nur die Anmeldung)
+- ein nativer BLE-Adapter für Expo Development Builds
 
 Cloud-Sync, Accounts, Live Activities und automatische Strava-Uploads gehören derzeit nicht zum MVP.
 

@@ -664,3 +664,21 @@ unterstützt. Der Workout-Player bleibt dabei weiterhin funktionsfähig.
 - [x] Gemeinsamen ActiveRide-State und Freifahrt-Start verifizieren
 - [ ] Live-Screen und Fehlerzustände manuell prüfen
 - [x] TypeScript und Web-App prüfen
+
+# Current Slice - Neuaufbau von Fahrtlogik, Bluetooth und Oberfläche
+
+## Spec
+
+- Kennzahlen, Fahrtablauf und Empfehlung liegen als getestete Logik in `src/domain`.
+- Dialoge funktionieren auch im Web; abgebrochene Fahrten lassen sich speichern.
+- Der Trainer erhält Befehle einzeln und nacheinander. Er verbindet sich selbst neu.
+- Alle Bildschirme nutzen dieselben Bausteine aus `src/ui`.
+
+## Checkliste
+
+- [x] Fahrtlogik, Bluetooth-Schicht und Bildschirme neu aufbauen
+- [x] Domänentests und Browser-Abläufe mit simuliertem Trainer prüfen
+- [ ] Mit echtem Trainer und Pulsgurt fahren
+- [x] Nicht mehr verwendete Dateien der alten Oberfläche entfernen
+- [x] 15 Befunde aus dem Review beheben (Trainersteuerung, Speicherung, Kennzahlen)
+- [ ] Automatischer Strava-Upload
