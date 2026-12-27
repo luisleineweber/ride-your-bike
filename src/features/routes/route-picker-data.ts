@@ -19,19 +19,6 @@ export type RouteTemplate = {
   profile: Array<[number, number]>;
 };
 
-export type RouteSuggestion = RouteTemplate & { matchScore: number };
-
-export type RouteFilters = {
-  distanceMin: number;
-  distanceMax: number;
-  climbMin: number;
-  climbMax: number;
-  surfaces: RouteSurface[];
-  finishes: RouteFinish[];
-  region: 'all' | RouteRegion;
-  loopOnly: boolean;
-};
-
 export const routeTemplates: RouteTemplate[] = [
   {
     id: 'blue-ridge-morning-ascent',
@@ -261,58 +248,4 @@ export const routeTemplates: RouteTemplate[] = [
 
 export function getRouteTemplate(routeId: string) {
   return routeTemplates.find((route) => route.id === routeId);
-}
-
-export function createRouteSegments(route: RouteTemplate, ftp: number) {
-  const profileStart = route.profile[0]?.[0] ?? 0;
-  const profileEnd = route.profile[route.profile.length - 1]?.[0] ?? route.distanceKm;
-  const totalDistance = Math.max(1, profileEnd - profileStart);
-  const elevations = route.profile.map((point) => point[1]);
-  const minElevation = Math.min(...elevations);
-  const elevationRange = Math.max(1, Math.max(...elevations) - minElevation);
-  let previousWatts = Math.round((ftp * 0.65) / 5) * 5;
-
-  return route.profile.slice(1).map(([distance, elevation], index) => {
-    const previousDistance = route.profile[index]?.[0] ?? profileStart;
-    const seconds = Math.max(15, Math.round((route.estimatedMinutes * 60 * Math.max(0, distance - previousDistance) / totalDistance) / 15) * 15);
-    const elevationRatio = (elevation - minElevation) / elevationRange;
-    const targetWatts = Math.round((ftp * (0.65 + elevationRatio * 0.35)) / 5) * 5;
-    const segment = {
-      id: `${route.id}-segment-${index}`,
-      type: targetWatts > previousWatts + 15 ? 'Ramp-up' as const : targetWatts < previousWatts - 15 ? 'Ramp-down' as const : 'Steady' as const,
-      seconds,
-      targetWatts,
-      startWatts: previousWatts,
-      endWatts: targetWatts,
-    };
-    previousWatts = targetWatts;
-    return segment;
-  });
-}
-
-export function suggestRoutes(filters: RouteFilters, count = 5): RouteSuggestion[] {
-  const distanceMin = Math.min(filters.distanceMin, filters.distanceMax);
-  const distanceMax = Math.max(filters.distanceMin, filters.distanceMax);
-  const climbMin = Math.min(filters.climbMin, filters.climbMax);
-  const climbMax = Math.max(filters.climbMin, filters.climbMax);
-  const distanceMiddle = (distanceMin + distanceMax) / 2;
-  const climbMiddle = (climbMin + climbMax) / 2;
-
-  return routeTemplates
-    .filter((route) => {
-      if (route.distanceKm < distanceMin || route.distanceKm > distanceMax) return false;
-      if (route.climbMeters < climbMin || route.climbMeters > climbMax) return false;
-      if (filters.surfaces.length > 0 && !filters.surfaces.includes(route.surface)) return false;
-      if (filters.finishes.length > 0 && !filters.finishes.includes(route.finish)) return false;
-      if (filters.region !== 'all' && route.regionType !== filters.region) return false;
-      return !filters.loopOnly || route.loop;
-    })
-    .map((route) => {
-      const distanceFit = 1 - Math.min(1, Math.abs(route.distanceKm - distanceMiddle) / Math.max(distanceMiddle, 1));
-      const climbFit = 1 - Math.min(1, Math.abs(route.climbMeters - climbMiddle) / Math.max(climbMiddle, 250));
-      const matchScore = Math.round((distanceFit * 0.58 + climbFit * 0.42) * 100);
-      return { ...route, matchScore };
-    })
-    .sort((left, right) => right.matchScore - left.matchScore)
-    .slice(0, count);
 }

@@ -70,11 +70,12 @@ Die App soll sich anfühlen wie:
 
 Diese Entscheidungen stammen aus den bisherigen UI-Slices und bleiben erhalten:
 
-* Der schmale Home-Screen bleibt einspaltig, vollständig sichtbar und ohne horizontales Scrollen.
+* Der schmale Home-Screen bleibt einspaltig und ohne horizontales Scrollen.
 * Geräte sind schmal hinter dem Fahrrad-Icon erreichbar; auf breiten Ansichten dürfen Trainer und HF-Band eigene Status-Chips erhalten.
-* Sparklines sind ruhige, geglättete Kurven mit dezenter Fläche darunter und ohne Punktmarker. Ein `LIVE`-Badge oder eine zusätzliche „Nächster Plan“-Karte ist nicht nötig.
-* Zielwatt lässt sich schnell in `±5 W` ändern. Die Detailplanung mit bis zu fünf Intervallen liegt im Bottom Sheet.
-* Workout-Kategorien öffnen eine eigene Ansicht. Einstellungen bleiben gruppierte, datenorientierte Listen statt großer Marketingkarten.
+* Sparklines sind ruhige, geglättete Kurven mit dezenter Fläche darunter und ohne Punktmarker. Ein `LIVE`-Badge ist nicht nötig.
+* Zielwatt lässt sich schnell in `±5 W` ändern. Eigene Intervalle kommen als `.zwo`-Datei in die App.
+* Der Home-Screen beginnt mit einer Tagesempfehlung samt Begründung. Sie ersetzt die frühere Entscheidung gegen eine Plan-Karte, weil 306 Workouts ohne Vorschlag zu viel Auswahl vor jeder Fahrt bedeuten. Home darf dafür vertikal scrollen.
+* Workouts werden über Filter statt über Kategorie-Ansichten gefunden. Einstellungen bleiben gruppierte, datenorientierte Listen statt großer Marketingkarten.
 
 ---
 
